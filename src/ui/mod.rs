@@ -1,16 +1,21 @@
-//! Frame composition: header, tab bar, body, status line, help overlay.
+//! Frame composition: header, tab bar, body, status line, help screen.
 
 pub(crate) mod adapt;
 pub mod chart;
+pub mod choice_view;
 pub mod dash;
 #[cfg(test)]
 mod dash_tests;
 pub mod device_view;
+pub mod dialog;
 pub mod dns_view;
+pub mod form_view;
 pub mod help;
 pub mod hosts_view;
 pub mod inbox_view;
 pub mod kitty;
+pub mod list_view;
+pub mod menu_view;
 pub mod network;
 pub mod plot;
 pub mod tabs;
@@ -98,14 +103,10 @@ fn too_small(f: &mut Frame, area: Rect, app: &App) {
     }
 }
 
-pub fn draw(f: &mut Frame, app: &App) {
-    let area = f.area();
-    let (mw, mh) = min_size();
-    if area.width < mw || area.height < mh {
-        too_small(f, area, app);
-        return;
-    }
-    let (header, tabbar, body, status) = if shows_tabbar(area) {
+/// The header, the tab bar when there is room for it, the body and the
+/// status row of a frame of `area`.
+fn screen_areas(area: Rect) -> (Rect, Option<Rect>, Rect, Rect) {
+    if shows_tabbar(area) {
         let [h, tb, b, s] = Layout::vertical([
             Constraint::Length(1),
             Constraint::Length(1),
@@ -122,21 +123,39 @@ pub fn draw(f: &mut Frame, app: &App) {
         ])
         .areas(area);
         (h, None, b, s)
-    };
+    }
+}
+
+/// The body of a frame of `area`: what the help and the dialogs cover.
+pub fn body_rect(area: Rect) -> Rect {
+    screen_areas(area).2
+}
+
+pub fn draw(f: &mut Frame, app: &App) {
+    let area = f.area();
+    let (mw, mh) = min_size();
+    if area.width < mw || area.height < mh {
+        too_small(f, area, app);
+        return;
+    }
+    let (header, tabbar, body, status) = screen_areas(area);
+    app.panel_counts.reset();
 
     draw_header(f, header, app);
     if let Some(tabbar) = tabbar {
         draw_tabbar(f, tabbar, app);
     }
     tabs::body(f, body, app);
-    if app.input.is_some() {
+    if app.input.as_ref().is_some_and(|i| !in_place(i.kind)) {
         draw_input(f, status, app);
     } else {
         draw_status(f, status, app);
     }
 
+    // The help takes the body only: the header, the tabs and the status row
+    // stay as they are, so the session and the keys that answer stay in view.
     if app.help {
-        draw_help(f, area, app);
+        help::draw_screen(f, body, app, area.height);
     }
     if app.events_open {
         draw_events(f, area, app);
@@ -147,6 +166,18 @@ pub fn draw(f: &mut Frame, app: &App) {
     if app.radio_details && app.on_radio_tab() {
         tabs::draw_radio_details(f, area, app);
     }
+    if app.menu.is_some() {
+        menu_view::draw_menu(f, body, app);
+    }
+    if app.list.is_some() {
+        list_view::draw_list(f, body, app);
+    }
+    if app.form.is_some() {
+        form_view::draw_form(f, body, app);
+    }
+    if app.choice.is_some() {
+        choice_view::draw_choice(f, body, app);
+    }
 
     if !matches!(app.write, crate::write::WriteState::Idle) {
         draw_write_modal(f, area, app);
@@ -154,12 +185,16 @@ pub fn draw(f: &mut Frame, app: &App) {
     if let Some(plan) = &app.sms.confirm {
         draw_sms_modal(f, area, app, plan);
     }
+    if let Some(i) = app.preset_delete {
+        draw_preset_delete_modal(f, area, app, i);
+    }
     // Before settings, so an open settings overlay still wins.
     if app.reset_confirm {
         draw_reset_modal(f, area, app);
     }
-    if app.settings_open {
-        draw_settings(f, area, app);
+    // The theme's choice window stands in for the settings while it is open.
+    if app.settings_open && app.choice.is_none() {
+        draw_settings(f, body, app);
     }
     if app.speed_confirm {
         draw_speed_modal(f, area, app);
@@ -182,77 +217,154 @@ pub fn draw(f: &mut Frame, app: &App) {
     }
 }
 
-/// In-app settings: appearance and polling only - this panel never touches the
-/// router. `w` persists the values into config.toml at mode 0600.
-fn draw_settings(f: &mut Frame, area: Rect, app: &App) {
+/// The Save line of the settings, after the settings a key changes.
+pub const SETTINGS_SAVE: usize = 5;
+
+/// In-app settings: appearance and polling only - this window never touches
+/// the router. Each row says what its own key does; `w` or Save persists the
+/// values into config.toml at mode 0600.
+fn draw_settings(f: &mut Frame, body: Rect, app: &App) {
     let t = &app.theme;
-    let rows = vec![
+    let report = if app.report_identity {
+        "full"
+    } else {
+        "redacted"
+    };
+    let theme = format!(
+        "{} ({}/{})",
+        app.theme.id,
+        routwatch_index_of(&app.theme.id),
+        crate::theme::names().len()
+    );
+    // The selectable index of each row; Graph is read from the file only.
+    let rows = [
+        (Some(0), "Theme", theme, "t cycles · system/ansi = terminal"),
+        (Some(1), "View", app.view.name().to_string(), "v cycles"),
         (
-            "theme",
-            format!(
-                "{} ({}/{})",
-                app.theme.id,
-                routwatch_index_of(&app.theme.id),
-                crate::theme::names().len()
-            ),
-            "t cycles · system/ansi = terminal",
+            None,
+            "Graph",
+            app.graph.name().to_string(),
+            "config file only",
         ),
-        ("view", app.view.name().to_string(), "v cycles"),
-        ("graph", app.graph.name().to_string(), "config only"),
-        ("refresh", format!("{} ms", app.refresh_ms), "[ / ] adjust"),
         (
-            "budget",
+            Some(2),
+            "Refresh",
+            format!("{} ms", app.refresh_ms),
+            "[ / ] adjust",
+        ),
+        (
+            Some(3),
+            "Budget",
             format!("{:.0} GiB", app.budget_gb),
             "- / + adjust",
         ),
         (
-            "report",
-            if app.report_identity {
-                "full"
-            } else {
-                "redacted"
-            }
-            .to_string(),
+            Some(4),
+            "Report",
+            report.to_string(),
             "i identity · e writes it",
         ),
     ];
-    let w = 56.min(area.width);
-    let h = (rows.len() as u16 + 5).min(area.height);
+    let rect = dialog::window_rect(body, false, (rows.len() + 6 + 4) as u16);
+    let width = dialog::text_width(rect);
+    let row = |on: bool, text: String| {
+        let style = if on {
+            dialog::selected_style(t)
+        } else {
+            Style::default().fg(t.fg)
+        };
+        Line::from(Span::styled(
+            format!("{}{text}", dialog::marker(app, on)),
+            style,
+        ))
+    };
+    let mut lines: Vec<Line> = rows
+        .into_iter()
+        .map(|(at, label, value, hint)| {
+            let on = at == Some(app.settings_sel);
+            // The key's hint stays only where it fits whole.
+            let text = format!("{label:<9}{value:<20}{hint}");
+            let fits = widgets::width_of(&text) < width;
+            row(
+                on,
+                if fits {
+                    text
+                } else {
+                    format!("{label:<9}{value}")
+                },
+            )
+        })
+        .collect();
+    lines.push(Line::from(""));
+    let note = "a change applies now, to this session; Save writes it to the config file";
+    let mut two = crate::ui::tabs::wrap_to_cells(note, width, 2);
+    two.resize(2, String::new());
+    lines.extend(
+        two.into_iter()
+            .map(|l| Line::from(Span::styled(l, Style::default().fg(t.dim)))),
+    );
+    lines.push(Line::from(""));
+    lines.push(row(app.settings_sel == SETTINGS_SAVE, "[ Save ]".into()));
+    let room = dialog::room(rect).max(1);
+    let at = lines
+        .iter()
+        .position(|l| {
+            l.spans
+                .first()
+                .is_some_and(|s| s.content.starts_with(dialog::marker(app, true)))
+        })
+        .unwrap_or(0);
+    let top = (at + 1).saturating_sub(room);
+    let hidden = lines.len().saturating_sub(top + room);
+    let (keys, _) = crate::keys::status_hints(app);
+    let d = dialog::Dialog {
+        title: dialog::fit_parts(
+            &["Settings", "no router setting is changed here"],
+            dialog::title_room(rect),
+        ),
+        lines: lines.into_iter().skip(top).collect(),
+        hidden,
+        keys,
+    };
+    dialog::draw_dialog(f, body, rect, app, &d);
+}
+
+/// `x` on Bands asks before a merge preset leaves the config file. The preset
+/// is named, because the cursor that chose it may be off screen.
+fn draw_preset_delete_modal(f: &mut Frame, area: Rect, app: &App, i: usize) {
+    let t = &app.theme;
+    let Some(preset) = app.band_presets.get(i) else {
+        return;
+    };
+    let w = area.width.min(54);
+    let h = 7.min(area.height);
     let rect = Rect {
-        x: area.x + (area.width.saturating_sub(w)) / 2,
-        y: area.y + (area.height.saturating_sub(h)) / 2,
+        x: area.x + (area.width - w) / 2,
+        y: area.y + (area.height - h) / 2,
         width: w,
         height: h,
     };
     f.render_widget(Clear, rect);
-    let mut lines: Vec<Line> = rows
-        .into_iter()
-        .map(|(label, value, hint)| {
-            Line::from(vec![
-                Span::styled(format!(" {:<9}", label), Style::default().fg(t.dim)),
-                Span::styled(format!("{:<16}", value), Style::default().fg(t.fg)),
-                Span::styled(hint, Style::default().fg(t.accent)),
-            ])
-        })
-        .collect();
-    lines.push(Line::from(""));
-    lines.push(Line::from(Span::styled(
-        " w save to config.toml · Esc / S close",
-        Style::default().fg(t.dim),
-    )));
-    lines.push(Line::from(Span::styled(
-        " appearance only - no router setting is changed here",
-        Style::default().fg(t.dim),
-    )));
+    let lines = vec![
+        Line::from(Span::styled(
+            format!("delete the merge preset {}?", preset.name),
+            Style::default().fg(t.fg).add_modifier(Modifier::BOLD),
+        )),
+        Line::from(""),
+        Line::from(Span::styled(
+            "it leaves the config file; the router is not touched",
+            Style::default().fg(t.dim),
+        )),
+        Line::from(""),
+        Line::from(Span::styled(
+            "y delete   ·   n / Esc keep",
+            Style::default().fg(t.dim),
+        )),
+    ];
     f.render_widget(
-        Paragraph::new(lines).block(
-            Block::bordered()
-                .title(Span::styled(
-                    " settings ",
-                    Style::default().fg(t.title).add_modifier(Modifier::BOLD),
-                ))
-                .border_style(Style::default().fg(t.accent)),
-        ),
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: true })
+            .block(tabs::panel("PRESET".into(), t)),
         rect,
     );
 }
@@ -358,6 +470,13 @@ fn draw_speed_modal(f: &mut Frame, area: Rect, app: &App) {
 /// nothing else in the UI can be triggered while it is open.
 fn draw_write_modal(f: &mut Frame, area: Rect, app: &App) {
     use crate::write::WriteState;
+    // The order in which a review's lines give way to a short frame; a KEEP
+    // line never does.
+    const KEEP: u8 = 0;
+    const CLIENTS: u8 = 1;
+    const SIGNAL: u8 = 2;
+    const BLANK: u8 = 3;
+    const CONTEXT: u8 = 4;
     let t = &app.theme;
     let (title, body, colour) = match &app.write {
         WriteState::Idle => return,
@@ -376,9 +495,21 @@ fn draw_write_modal(f: &mut Frame, area: Rect, app: &App) {
                 WriteIntent::RenewIp => " renew wan ip? ",
                 WriteIntent::SetWifi { .. } => " switch wifi radio? ",
             };
-            let mut body = vec![intent.label(), String::new()];
+            // The band rows name the mode, the option and the bands, so a
+            // first line would only repeat them.
+            let mut body = if matches!(intent, WriteIntent::ApplyBands { .. }) {
+                Vec::new()
+            } else {
+                vec![(intent.label(), KEEP), (String::new(), BLANK)]
+            };
             for (key, value) in &p.rows {
-                body.push(format!("  {key:<12} {value}"));
+                let rank = match key.as_str() {
+                    "clients" => CLIENTS,
+                    "signal now" => SIGNAL,
+                    "bands now" => CONTEXT,
+                    _ => KEEP,
+                };
+                body.push((format!("  {key:<12} {value}"), rank));
             }
             // A revert names both masks and the difference, so the review shows
             // what `y` would send rather than only the bands it adds up to.
@@ -389,71 +520,95 @@ fn draw_write_modal(f: &mut Frame, area: Rect, app: &App) {
                     .and_then(|s| s.net_mode.lte_band.clone())
                     .map(|m| format!("0x{m}"))
                     .unwrap_or_else(|| "not reported".into());
-                body.push(format!("  {:<12} {now_mask}", "mask now"));
-                body.push(format!("  {:<12} 0x{}", "mask back", payload.lte_band));
+                body.push((format!("  {:<12} {now_mask}", "mask now"), CONTEXT));
+                body.push((
+                    format!("  {:<12} 0x{}", "mask back", payload.lte_band),
+                    KEEP,
+                ));
                 let now = crate::preflight::current_bands(app.snap.as_ref());
-                let mut change: Vec<String> = back
-                    .iter()
-                    .filter(|b| !now.contains(b))
-                    .map(|b| format!("+B{b}"))
+                let added: Vec<u8> = back.iter().copied().filter(|b| !now.contains(b)).collect();
+                let dropped: Vec<u8> = now.iter().copied().filter(|b| !back.contains(b)).collect();
+                let mut change: Vec<String> = crate::preflight::bands_ranges(&added)
+                    .into_iter()
+                    .map(|b| format!("+{b}"))
                     .collect();
                 change.extend(
-                    now.iter()
-                        .filter(|b| !back.contains(b))
-                        .map(|b| format!("-B{b}")),
+                    crate::preflight::bands_ranges(&dropped)
+                        .into_iter()
+                        .map(|b| format!("-{b}")),
                 );
                 let change = if change.is_empty() {
                     "none: the device already carries this mask".to_string()
                 } else {
                     change.join(" ")
                 };
-                body.push(format!("  {:<12} {change}", "change"));
+                body.push((format!("  {:<12} {change}", "change"), KEEP));
             }
             if let Some(warning) = &p.warning {
-                body.push(String::new());
-                body.push(warning.clone());
+                body.push((String::new(), BLANK));
+                body.push((warning.clone(), KEEP));
             }
-            body.push(String::new());
-            body.push("y confirm   ·   n / Esc cancel".into());
+            body.push((String::new(), BLANK));
+            body.push(("y confirm   ·   n / Esc cancel".into(), KEEP));
             (title, body, t.warn)
         }
         WriteState::Pending { .. } | WriteState::Verifying { .. } => (
             " working ",
             vec![
-                app.write.label(),
-                String::new(),
-                "waiting for the router…".into(),
+                (app.write.label(), KEEP),
+                (String::new(), KEEP),
+                ("waiting for the router…".into(), KEEP),
             ],
             t.accent,
         ),
         WriteState::Success { note, .. } => (
             " applied ",
-            vec![note.clone(), String::new(), "Enter / Esc to dismiss".into()],
+            vec![
+                (note.clone(), KEEP),
+                (String::new(), KEEP),
+                ("Enter / Esc to dismiss".into(), KEEP),
+            ],
             t.ok,
         ),
         WriteState::Failed { err, .. } => (
             " failed ",
-            vec![err.clone(), String::new(), "Enter / Esc to dismiss".into()],
+            vec![
+                (err.clone(), KEEP),
+                (String::new(), KEEP),
+                ("Enter / Esc to dismiss".into(), KEEP),
+            ],
             t.danger,
         ),
     };
     let w = 68.min(area.width);
     let inner_w = w.saturating_sub(2);
-    let lines: Vec<Line> = body
-        .into_iter()
-        .map(|l| Line::from(Span::styled(l, Style::default().fg(t.fg))))
-        .collect();
     // The paragraph decides the height: `line_count` on the same width it will be
-    // drawn at. `body.len()` was the bug - one long reason is one body line and
-    // three drawn lines, and the third was cut away by the border.
-    let para = Paragraph::new(lines).wrap(Wrap { trim: false }).block(
-        Block::bordered()
-            .title(Span::styled(
-                title,
-                Style::default().fg(colour).add_modifier(Modifier::BOLD),
-            ))
-            .border_style(Style::default().fg(colour)),
-    );
+    // drawn at, since one long reason is one body line and several drawn lines.
+    let para = |body: &[(String, u8)]| {
+        let lines: Vec<Line> = body
+            .iter()
+            .map(|(l, _)| Line::from(Span::styled(l.clone(), Style::default().fg(t.fg))))
+            .collect();
+        Paragraph::new(lines).wrap(Wrap { trim: false }).block(
+            Block::bordered()
+                .title(Span::styled(
+                    title,
+                    Style::default().fg(colour).add_modifier(Modifier::BOLD),
+                ))
+                .border_style(Style::default().fg(colour)),
+        )
+    };
+    // A short frame gives up the clients row, then the signal, then the blank
+    // lines, then what the device carries now; what is sent, the warning and
+    // the line that answers stay.
+    let mut body = body;
+    for rank in [CLIENTS, SIGNAL, BLANK, CONTEXT] {
+        if para(&body).line_count(inner_w) <= usize::from(area.height) {
+            break;
+        }
+        body.retain(|(_, r)| *r != rank);
+    }
+    let para = para(&body);
     let h = (para.line_count(inner_w) as u16).min(area.height);
     let rect = Rect {
         x: area.x + (area.width.saturating_sub(w)) / 2,
@@ -754,21 +909,61 @@ fn draw_tabbar(f: &mut Frame, area: Rect, app: &App) {
     f.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
+/// The width from which the status row always names `: menu`.
+pub(crate) const MENU_COLUMNS: usize = 80;
+
 fn draw_status(f: &mut Frame, area: Rect, app: &App) {
     let t = &app.theme;
+    // The keys come from the table rows that answer now, so the row never
+    // offers a key the window on top would drop.
+    let (own, tail) = crate::keys::status_hints(app);
+    // A dialog's last line names its keys, so the status row under it keeps
+    // only the way out.
+    let own = if matches!(
+        crate::keys::top_layer(app),
+        crate::keys::KeyLayer::Menu
+            | crate::keys::KeyLayer::List
+            | crate::keys::KeyLayer::Form
+            | crate::keys::KeyLayer::Choice
+    ) {
+        Vec::new()
+    } else {
+        own
+    };
+    let joined = |parts: &[&str]| parts.iter().map(|p| format!(" · {p}")).collect::<String>();
+    let width = area.width as usize;
+    // From MENU_COLUMNS on, `: menu` stands before `q quit` on every tab: the
+    // menu lists what the row has no room for. `i events` is discoverability
+    // and only shows where there is room for it; below MENU_COLUMNS the tail
+    // keeps only the keys that leave or explain.
+    let with_menu = width >= MENU_COLUMNS;
+    let short_tail = joined(
+        &tail
+            .iter()
+            .copied()
+            .filter(|p| *p != "i events" && (with_menu || *p != ": menu"))
+            .collect::<Vec<_>>(),
+    );
     if app.net.replay.is_some() {
+        // The keys of the replay give way before its tail does.
+        let lead = " Replay";
+        let room = width.saturating_sub(lead.len() + short_tail.chars().count() + 3);
+        let own = hint_fit(&own.join(" · "), room);
+        let own = if own.is_empty() || room < 6 {
+            String::new()
+        } else {
+            format!(" · {own}")
+        };
+        let line = format!("{lead}{own}{short_tail}");
         f.render_widget(
-            Paragraph::new(Span::styled(
-                " Replay · q quit · ? help · Space pause/resume · . step · Tab next",
-                t.dim,
-            )),
+            Paragraph::new(Span::styled(truncate(&line, width), t.dim)),
             area,
         );
         return;
     }
     // Keys outrank every other fact: below 34 columns they get the whole row,
     // because a clipped "q quit" is a key the user cannot find.
-    let keys = " · q quit · ? help";
+    let keys = short_tail.as_str();
     if area.width < 60 {
         // Narrow terminals: one fact plus the keys, never a truncated key line.
         let room = (area.width as usize).saturating_sub(keys.chars().count() + 1);
@@ -787,36 +982,64 @@ fn draw_status(f: &mut Frame, area: Rect, app: &App) {
         f.render_widget(Paragraph::new(Line::from(spans)), area);
         return;
     }
-    // The session state lives in the header now; this row is keys and notes.
+    let router = if app.hide_router {
+        "router (hidden)".to_string()
+    } else {
+        app.snap
+            .as_ref()
+            .map(|s| s.router.clone())
+            .unwrap_or_default()
+    };
+    // The session state lives in the header; this row is keys and notes. The
+    // refresh and then the router address give way before the notice is cut
+    // or the section's first command leaves the row.
+    let leads = [
+        format!(" · {router} · refresh {}ms", app.refresh_ms),
+        format!(" · {router}"),
+        String::new(),
+    ];
+    let mut spans = Vec::new();
+    for lead in &leads {
+        let fits;
+        (spans, fits) = bar_lead(app, width, lead, &own, &tail, &short_tail);
+        if fits {
+            break;
+        }
+    }
+    f.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+/// The row from the section's name on, after `lead` (the router facts it
+/// keeps), and whether the notice and the section's first command are whole.
+fn bar_lead(
+    app: &App,
+    width: usize,
+    lead: &str,
+    own: &[&str],
+    tail: &[&'static str],
+    short_tail: &str,
+) -> (Vec<Span<'static>>, bool) {
+    let t = &app.theme;
+    let joined = |parts: &[&str]| parts.iter().map(|p| format!(" · {p}")).collect::<String>();
+    let with_menu = width >= MENU_COLUMNS;
     let mut spans = vec![
         Span::styled(
-            format!(" {} ", app.tab.short()),
+            format!(" {}", app.tab.short()),
             Style::default().fg(t.accent),
         ),
-        Span::styled(
-            format!(
-                "· {} · refresh {}ms",
-                if app.hide_router {
-                    "router (hidden)".to_string()
-                } else {
-                    app.snap
-                        .as_ref()
-                        .map(|s| s.router.clone())
-                        .unwrap_or_default()
-                },
-                app.refresh_ms
-            ),
-            Style::default().fg(t.dim),
-        ),
+        Span::styled(lead.to_string(), Style::default().fg(t.dim)),
     ];
     // Bands: the mask and the write's own progress belong on this row. The
     // panel spells the same keys above, but this row survives when the panel is
-    // too short to draw one, and the mask is what `a` is about.
-    if app.tab == crate::app::Tab::Bands && area.width >= 80 {
-        spans.push(Span::styled(
-            format!(" · 0x{}", app.band_mask_hex()),
-            Style::default().fg(t.dim),
-        ));
+    // too short to draw one, and the mask is what `a` is about. The open help
+    // needs the room for its way out, and the mask is not what it is about.
+    if app.tab == crate::app::Tab::Bands && width >= 80 {
+        if !app.help {
+            spans.push(Span::styled(
+                format!(" · 0x{}", app.band_mask_hex()),
+                Style::default().fg(t.dim),
+            ));
+        }
         if app.write.is_busy() {
             spans.push(Span::styled(
                 format!(" · {}", app.write.label()),
@@ -867,79 +1090,72 @@ fn draw_status(f: &mut Frame, area: Rect, app: &App) {
     // thing to give up space on a narrow terminal (never `q quit · ? help`).
     // `i events` is discoverability, not a requirement: it is advertised only
     // when the line has room left for it (the rule per tab is below).
-    const GLOBAL_TAIL: &str = " · q quit · ? help";
+    let note = app
+        .live_notice()
+        .map(|n| (n, t.accent))
+        .or_else(|| app.error_log.front().map(|e| (e.as_str(), t.danger)));
     // A notice is bounded by the keys behind it, not by half the row: half the
     // row plus a router name and a key list still overflows 80 columns, and then
     // the row ends mid-key.
-    let note_room = (area.width as usize)
-        .saturating_sub(used + GLOBAL_TAIL.chars().count() + 4)
-        .max(8);
-    if let Some(note) = app.live_notice() {
-        let text = format!(" · {}", truncate(note, note_room));
+    let note_room = |tail: &str| width.saturating_sub(used + tail.chars().count() + 4).max(8);
+    // A message the row cannot hold whole takes the place of `: menu` while
+    // it is on the row: the message is what happened, the key is in `?`.
+    let mut with_menu = with_menu;
+    let mut global_tail = short_tail.to_string();
+    let note_whole =
+        note.is_none_or(|(text, _)| UnicodeWidthStr::width(text) <= note_room(&global_tail));
+    if let Some((text, _)) = note {
+        if with_menu && UnicodeWidthStr::width(text) > note_room(&global_tail) {
+            with_menu = false;
+            global_tail = joined(
+                &tail
+                    .iter()
+                    .copied()
+                    .filter(|p| *p != "i events" && *p != ": menu")
+                    .collect::<Vec<_>>(),
+            );
+        }
+    }
+    let global_tail = global_tail.as_str();
+    if let Some((note, color)) = note {
+        let text = format!(" · {}", truncate(note, note_room(global_tail)));
         used += text.chars().count();
-        spans.push(Span::styled(text, Style::default().fg(t.accent)));
-    } else if let Some(err) = app.error_log.front() {
-        let text = format!(" · {}", truncate(err, note_room));
-        used += text.chars().count();
-        spans.push(Span::styled(text, Style::default().fg(t.danger)));
+        spans.push(Span::styled(text, Style::default().fg(color)));
     }
 
-    let hint: std::borrow::Cow<str> = if app.radio_details && app.on_radio_tab() {
-        crate::app::Tab::RADIO_DETAILS_HINTS.into()
-    } else if app.on_radio_tab() && !app.radio_details_ready() {
-        app.tab
-            .hints()
-            .split(" · ")
-            .filter(|seg| *seg != "d details")
-            .collect::<Vec<_>>()
-            .join(" · ")
-            .into()
-    } else if app.tab == crate::app::Tab::Network && app.view == crate::app::View::Full {
-        app.network_hints().into()
-    } else if app.tab == crate::app::Tab::Dns && app.dns_setting_hidden() {
-        let list_keys = ["j/k choose", "Enter apply"];
-        app.tab
-            .hints()
-            .split(" · ")
-            .filter(|seg| !list_keys.contains(seg))
-            .collect::<Vec<_>>()
-            .join(" · ")
-            .into()
-    } else {
-        app.tab.hints().into()
-    };
-    let wide_tail = " · i events · q quit · ? help";
+    let hint = own.join(" · ");
+    // The tail with `i events` too, where it fits.
+    let wide_tail = joined(
+        &tail
+            .iter()
+            .copied()
+            .filter(|p| with_menu || *p != ": menu")
+            .collect::<Vec<_>>(),
+    );
     let hint_cols = if hint.is_empty() {
         0
     } else {
         hint.chars().count() + 3
     };
-    // On the redesigned tabs the whole hint outranks `i events`, and the wide
-    // tail also keeps the one spare column the line ends with. Bands, Network,
-    // Signal, Align and DNS keep their own status line: `i events` shows as
-    // soon as six columns of hint fit beside it.
-    let own_keys_first = matches!(
-        app.tab,
-        crate::app::Tab::Dashboard
-            | crate::app::Tab::Traffic
-            | crate::app::Tab::Clients
-            | crate::app::Tab::Sms
-            | crate::app::Tab::Device
-    );
-    let wide_room = if own_keys_first {
-        used + hint_cols + wide_tail.chars().count()
+    // The section's first key whole, with the `…` that says more follow and
+    // the separator before it: below this the hint is not drawn at all.
+    let first_cols = hint
+        .split(" · ")
+        .next()
+        .map_or(0, |k| k.chars().count() + 4);
+    // `i events` is the first to give way: it shows only where the whole
+    // hint fits beside it, with the one spare column the line ends with.
+    let wide_room = |tail: &str| used + hint_cols + tail.chars().count();
+    let tail = if width > wide_room(&wide_tail) {
+        wide_tail.as_str()
     } else {
-        used + wide_tail.chars().count() + 6
+        global_tail
     };
-    let tail = if (area.width as usize) > wide_room {
-        wide_tail
-    } else {
-        GLOBAL_TAIL
-    };
-    let available = (area.width as usize)
+    let available = width
         .saturating_sub(used + tail.chars().count())
         .saturating_sub(1);
-    if !hint.is_empty() && available >= 20 {
+    let first_whole = hint.is_empty() || available >= first_cols;
+    if !hint.is_empty() && (available >= hint_cols || available >= first_cols) {
         // " · " costs three columns; the hint gets what is left, no more.
         let room = available.saturating_sub(3);
         spans.push(Span::styled(
@@ -947,23 +1163,44 @@ fn draw_status(f: &mut Frame, area: Rect, app: &App) {
             Style::default().fg(t.accent),
         ));
     }
-    spans.push(Span::styled(tail, Style::default().fg(t.dim)));
-    f.render_widget(Paragraph::new(Line::from(spans)), area);
+    spans.push(Span::styled(tail.to_string(), Style::default().fg(t.dim)));
+    (spans, note_whole && first_whole)
 }
 
-/// One-line text prompt (ping host / DNS pair) drawn in place of the status bar.
-fn draw_input(f: &mut Frame, area: Rect, app: &App) {
-    let t = &app.theme;
-    let Some(input) = &app.input else { return };
-    let hint = match input.kind {
+/// What the keys of a text field do, for the line it is drawn on.
+pub(crate) fn input_hint(kind: crate::app::InputKind) -> &'static str {
+    match kind {
         crate::app::InputKind::Target => "Enter select · Esc cancel",
         crate::app::InputKind::PingHost => "Enter run · Esc cancel",
         crate::app::InputKind::Dns => "Enter confirm · Esc cancel · format primary,secondary",
         crate::app::InputKind::DnsTestName => "Enter set · Esc cancel · a domain name",
-        crate::app::InputKind::ClientSearch => "Enter keeps it · empty clears · Esc cancel",
+        crate::app::InputKind::ClientSearch => "Enter keeps it · Esc cancel · empty clears",
+        crate::app::InputKind::HelpSearch => "Esc back · Enter shows it · ↑/↓ result",
+        crate::app::InputKind::ListSearch => "Enter keeps it · Esc puts the last one back",
         crate::app::InputKind::RestartConfirm => {
             "Enter runs it · Esc cancels · this drops the connection"
         }
+    }
+}
+
+/// A search is drawn on the line of the window or panel it searches.
+fn in_place(kind: crate::app::InputKind) -> bool {
+    use crate::app::InputKind as K;
+    matches!(kind, K::HelpSearch | K::ListSearch | K::ClientSearch)
+}
+
+/// One-line text prompt (the DNS pair, the restart word) drawn in place of
+/// the status bar.
+fn draw_input(f: &mut Frame, area: Rect, app: &App) {
+    let t = &app.theme;
+    let Some(input) = &app.input else { return };
+    let hint = input_hint(input.kind);
+    // The help's search fits its hint between entries, never mid-word.
+    let hint = if input.kind == crate::app::InputKind::HelpSearch {
+        let used = input.label.chars().count() + input.value.chars().count() + 7;
+        hint_fit(hint, (area.width as usize).saturating_sub(used))
+    } else {
+        hint.to_string()
     };
     let line = Line::from(vec![
         Span::styled(
@@ -1182,17 +1419,6 @@ fn draw_events(f: &mut Frame, area: Rect, app: &App) {
                 .border_style(Style::default().fg(t.accent)),
         ),
         rect,
-    );
-}
-
-fn draw_help(f: &mut Frame, area: Rect, app: &App) {
-    help::draw(
-        f,
-        area,
-        &app.theme,
-        app.allow_write,
-        app.help_off,
-        &app.help_cap,
     );
 }
 
@@ -3225,7 +3451,7 @@ mod tests {
         let mut app = fixture_app();
         app.settings_open = true;
         let text = render_to_string(&app, 100, 30);
-        assert!(text.contains("report"), "no report row\n{text}");
+        assert!(text.contains("Report"), "no report row\n{text}");
         assert!(text.contains("redacted"), "mode not named\n{text}");
         app.report_identity = true;
         let full = render_to_string(&app, 100, 30);
@@ -3233,12 +3459,12 @@ mod tests {
     }
 
     #[test]
-    fn every_dashboard_hint_advertises_the_report_key_but_sms_keeps_e_for_extras() {
+    fn the_report_key_leaves_the_bar_but_sms_keeps_e_for_extras() {
         use crate::app::Tab;
-        assert!(Tab::Dashboard.hints().contains("e report"));
-        assert!(Tab::Bands.hints().contains("e report"));
-        assert!(!Tab::Sms.hints().contains("e report"));
-        assert!(!Tab::Device.hints().contains("e report"));
+        assert!(!Tab::Dashboard.hints().contains("e report"));
+        assert!(!Tab::Bands.hints().contains("e report"));
+        assert!(Tab::Sms.hints().contains("R inbox"));
+        assert!(Tab::Device.hints().contains("R extras"));
     }
 
     #[test]
@@ -3289,7 +3515,8 @@ mod tests {
             assert!(rows[0].contains("dns"), "{}", rows[0]);
             assert!(rows[0].contains("tab 8 writes it"), "{}", rows[0]);
             assert!(!text.contains("┌ DNS"), "{w}x{h}: no DNS panel\n{text}");
-            assert!(text.contains("d edit DNS"), "{w}x{h}: the key stays");
+            // The write is the DNS tab's: the row says so and the bar has no key for it.
+            assert!(!text.contains("d edit DNS"), "{w}x{h}: the key moved");
         }
     }
 
@@ -3640,8 +3867,8 @@ mod tests {
         let mut app = fixture_app();
         app.settings_open = true;
         let text = render_to_string(&app, 100, 28);
-        assert!(text.contains("settings"));
-        assert!(text.contains("w save to config.toml"));
+        assert!(text.contains("Settings"));
+        assert!(text.contains("Save writes it to the config file"));
         assert!(text.contains("no router setting is changed here"));
     }
 
@@ -4564,16 +4791,57 @@ mod tests {
     }
 
     #[test]
+    fn a_message_that_does_not_fit_takes_the_place_of_the_menu_key() {
+        let long = "settings saved to /home/someone/.config/routwatch/config.toml";
+        for w in [80u16, 100] {
+            for tab in [Tab::Dashboard, Tab::Traffic, Tab::Bands] {
+                let mut app = fixture_app();
+                app.select_tab(tab);
+                app.note(long);
+                let text = render_to_string(&app, w, 36);
+                let status = text.lines().last().unwrap_or_default();
+                // The router facts give way first; where the message is still
+                // not whole it takes the place of `: menu`.
+                if status.contains(long) {
+                    assert!(!status.contains("refresh"), "{tab:?} {w}: {status}");
+                } else {
+                    assert!(!status.contains(": menu"), "{tab:?} {w}: {status}");
+                }
+                assert_eq!(status.contains(long), w == 100 && tab != Tab::Bands);
+                // Bands also carries its mask, so less of the message fits.
+                let shown = if tab == Tab::Bands && w == 80 {
+                    "setting"
+                } else {
+                    "settings saved to /ho"
+                };
+                assert!(status.contains(shown), "{tab:?} {w}: {status}");
+                assert!(
+                    status.trim_end().ends_with("q quit · ? help"),
+                    "{tab:?} {w}: {status}"
+                );
+            }
+        }
+        // A message that fits keeps the menu's key.
+        let mut app = fixture_app();
+        app.note("saved");
+        let text = render_to_string(&app, 80, 36);
+        let status = text.lines().last().unwrap_or_default();
+        assert!(
+            status.contains("saved") && status.contains(": menu · q quit"),
+            "{status}"
+        );
+    }
+
+    #[test]
     fn status_line_carries_the_current_tabs_own_keys() {
         let mut app = fixture_app();
         let cases = [
             (Tab::Bands, "s save"),
-            (Tab::Traffic, "d edit DNS"),
-            (Tab::Network, "p ping host"),
+            (Tab::Network, "c Classic"),
             (Tab::Clients, "c copy mac"),
             (Tab::Dns, "Enter apply"),
             (Tab::Device, "x dump json"),
-            (Tab::Signal, "v view"),
+            (Tab::Signal, "d details"),
             (Tab::Traffic, "b reset budget"),
         ];
         for (tab, needle) in cases {
@@ -4595,7 +4863,13 @@ mod tests {
         for width in [120u16, 160] {
             let text = render_to_string(&app, width, 36);
             let status = text.lines().last().unwrap_or_default();
-            for key in Tab::Clients.hints().split(" · ") {
+            // The tab's own rows; the global keys after them give way first.
+            let own = crate::keys::KEY_TABLE.iter().filter(|e| {
+                !e.bar.is_empty()
+                    && matches!(e.scope, crate::keys::KeyScope::Tabs(ts) if ts.contains(&Tab::Clients))
+                    && (e.when)(&app)
+            });
+            for key in own.map(|e| e.bar) {
                 assert!(
                     status.contains(key),
                     "{width} columns drop {key:?}: {status}"
@@ -4603,49 +4877,17 @@ mod tests {
             }
         }
 
-        // On a redesigned tab `i events` shows from the first width that
-        // holds the whole line plus its one spare column, and not before.
-        for tab in [
-            Tab::Dashboard,
-            Tab::Traffic,
-            Tab::Clients,
-            Tab::Sms,
-            Tab::Device,
-        ] {
+        // The full view's bar ends with the way to the menu, out and the help
+        // on every tab; `i events` is the help's, even at 300 columns.
+        for tab in Tab::ALL {
             app.select_tab(tab);
             let wide = render_to_string(&app, 300, 36);
-            let line = wide
-                .lines()
-                .last()
-                .unwrap_or_default()
-                .trim_end()
-                .to_string();
-            if !line.contains("i events") {
-                continue;
-            }
-            let need = crate::ui::widgets::width_of(&line) as u16 + 1;
-            let text = render_to_string(&app, need, 36);
-            let status = text.lines().last().unwrap_or_default().trim_end();
-            assert_eq!(status, line, "{tab:?} at {need} columns");
-            let text = render_to_string(&app, need - 1, 36);
-            let status = text.lines().last().unwrap_or_default();
+            let line = wide.lines().last().unwrap_or_default().trim_end();
+            assert!(!line.contains("i events"), "{tab:?}: {line}");
             assert!(
-                !status.contains("i events"),
-                "{tab:?} at {}: {status}",
-                need - 1
+                line.ends_with(": menu · q quit · ? help"),
+                "{tab:?}: {line}"
             );
-        }
-
-        // The tabs outside the redesign keep `i events` ahead of their own
-        // keys: at 120 columns it is shown and the Bands hint is cut first.
-        for tab in [Tab::Bands, Tab::Network, Tab::Signal, Tab::Align, Tab::Dns] {
-            app.select_tab(tab);
-            let text = render_to_string(&app, 120, 36);
-            let status = text.lines().last().unwrap_or_default();
-            assert!(status.contains("i events"), "{tab:?}: {status}");
-            if tab == Tab::Bands {
-                assert!(status.contains("a apply…"), "{status}");
-            }
         }
 
         // A narrow terminal drops keys, never the global ones.
@@ -4728,25 +4970,22 @@ mod tests {
 
     #[test]
     fn help_uses_the_room_a_wide_terminal_has() {
-        // The panel must use the width it is given: the short rows are what a
-        // narrow terminal sees, so a needle that only exists in the full text
-        // proves the room was used. 120 columns draw the list on more lines than a
-        // 30 row terminal holds, so it shows the first window and every needle has to come
-        // from inside it.
-        let text = help_frame(120, 30, false);
+        // A column must use the width it is given: the short rows are what a
+        // narrow column sees, so a needle that only exists in the full text
+        // proves the room was used. Each of the two columns at 212 columns has
+        // that room; the list is longer than one screen, so the window says so.
+        let text = help_frame(212, 68, false);
         for needle in [
-            "not through the router",
-            "capital P, from any section",
-            "t in settings does the same",
-            "w saves",
-            "switch section from any view",
-            "v / V",
+            "quit (logs out)",
+            "a text field too",
+            "0 is the tenth",
+            "on the page in view",
         ] {
             assert!(text.contains(needle), "help lost {needle:?}\n{text}");
         }
         assert!(
-            text.contains("rows 1-"),
-            "the window must say where it is\n{text}"
+            text.contains("more rows"),
+            "the window must say what it hides\n{text}"
         );
     }
 
@@ -4756,10 +4995,10 @@ mod tests {
         // three keys the whole change is about must be among them.
         let text = help_frame(60, 20, false);
         for needle in [
-            "theme: next",
-            "ping a host",
-            "pause / resume polling",
-            "move the selection",
+            "switch section",
+            "this help",
+            "event feed",
+            "Markdown report",
         ] {
             assert!(text.contains(needle), "short row cut: {needle:?}\n{text}");
         }
@@ -4767,19 +5006,21 @@ mod tests {
 
     #[test]
     fn help_keeps_quit_and_the_help_key_on_a_short_screen() {
-        // 60x20 has room for 17 body lines; the window takes 16 of them and the
-        // last line names where the reader is, so the cut is announced instead
-        // of the rows vanishing.
-        let text = help_frame(60, 20, false);
+        // 60x20 shows the first window of the list, and the last line counts
+        // the rows below it, so the cut is announced instead of the rows
+        // vanishing. The count is the list's own, never a hand-written number.
+        let mut app = fixture_app();
+        app.help = true;
+        let text = render_to_string(&app, 60, 20);
         assert!(text.contains("quit"), "the q row must survive\n{text}");
         assert!(text.contains("this help"), "the ? row must survive\n{text}");
-        // The total is the key list's own length, so a new row never leaves a
-        // hand-written number behind.
-        let total = crate::ui::help::rows().len();
+        let shown = app.help_cap.get() as usize;
+        let keys = crate::ui::help::key_rows().len();
         assert!(
-            text.contains(&format!("rows 1-16 of {total}")),
-            "the window must say where it is\n{text}"
+            text.contains(&format!("▼ {} more rows", keys - shown)),
+            "the window must count what it hides\n{text}"
         );
+        assert!(!text.contains("above"), "nothing is above the top\n{text}");
     }
 
     #[test]
@@ -4796,27 +5037,22 @@ mod tests {
         assert_eq!(after, ' ', "the key column collided: {line}");
     }
 
-    /// The overlay names the build it belongs to: the key list is the first
-    /// place a lost user opens, and the version is read from its border rather
-    /// than from a flag. The number sits in the border row, so the row count
-    /// and the wrapped descriptions below it are untouched.
+    /// The help names the build it belongs to: the key list is the first
+    /// place a lost user opens, and the version is read from its top line
+    /// rather than from a flag, at the widths where the header drops it.
     #[test]
     fn the_help_title_prints_the_version() {
         let want = format!("v{}", env!("CARGO_PKG_VERSION"));
         for (w, h) in [(60u16, 20u16), (120, 30)] {
             let text = help_frame(w, h, false);
-            let border = text
+            let top = text
                 .lines()
-                .find(|l| l.contains("keys"))
-                .expect("the border row of the overlay")
+                .find(|l| l.starts_with(" HELP"))
+                .expect("the top line of the help")
                 .to_string();
             assert!(
-                border.contains(&want),
-                "the overlay border hid the version at {w}x{h}: {border}"
-            );
-            assert!(
-                border.contains('─'),
-                "the version must sit in the border row, not in a key row: {border}"
+                top.contains(&want),
+                "the help hid the version at {w}x{h}: {top}"
             );
         }
     }
@@ -4909,72 +5145,77 @@ mod tests {
         assert!(rows_under > 0, "the last section has no row under it");
     }
 
+    /// Whether a help frame hides rows: its window line counts them.
+    fn hides_rows(text: &str) -> bool {
+        text.contains("more rows") || text.contains("more row:") || text.contains("above")
+    }
+
+    /// The first height at `w` columns that draws the whole wrapped list.
+    fn whole_list_height(w: u16) -> u16 {
+        (20..1000u16)
+            .find(|h| !hides_rows(&help_frame(w, *h, false)))
+            .expect("some height holds the whole list")
+    }
+
     /// At a size that shows the whole list, every heading is drawn, in the data's
     /// order, directly above the keys it names.
     #[test]
     fn the_help_groups_the_keys_under_a_heading() {
         // Wrapping makes the list taller than its source rows, so the whole
-        // list needs the drawn height, not the row count.
-        let text = help_frame(120, 65, false);
-        assert!(
-            !text.contains("rows 1-"),
-            "a 120x65 frame holds the whole wrapped list, so nothing may be windowed\n{text}"
-        );
+        // list needs the drawn height, not the row count. One column, so the
+        // order on screen is the order of the list.
+        let w = crate::ui::help::TWO_COLUMNS - 1;
+        let text = help_frame(w, whole_list_height(w), false);
         let lines: Vec<&str> = text.lines().collect();
         let mut at = 0usize;
         for row in crate::ui::help::rows() {
             if let crate::ui::help::HelpRow::Heading(t) = row {
+                let label = format!(" {} ", crate::keys::section_parts(t).0);
                 let found = lines
                     .iter()
                     .skip(at)
-                    .position(|l| l.contains(t))
+                    .position(|l| l.starts_with(&label))
                     .unwrap_or_else(|| panic!("the section {t:?} is not drawn\n{text}"));
                 at += found + 1;
             }
         }
         let net = lines
             .iter()
-            .position(|l| l.contains("NETWORK (Tab 4)"))
+            .position(|l| l.starts_with(" NETWORK  4 "))
             .expect("the network section");
         assert!(
-            lines[net + 1].contains("download/upload test"),
+            lines[net + 1].contains("speed test through this host"),
             "the row under the network heading must be T: {:?}",
             lines[net + 1]
         );
-        let pages = crate::ui::help::rows()
-            .into_iter()
-            .find_map(|row| match row {
-                crate::ui::help::HelpRow::Key(k) if k.keys == "L/R / c" => Some(k.full),
-                _ => None,
-            })
-            .expect("the network pages row");
+        // Each Network page has its own section, and the Correlation `m` is in
+        // that page's, not folded into one line for the whole tab.
+        let corr = lines
+            .iter()
+            .position(|l| l.contains("NETWORK · CORRELATION"))
+            .expect("the Correlation section");
         assert!(
-            pages.contains("m metric"),
-            "the Correlation key `m` answers on Network, so its row names it: {pages}"
+            lines[corr..]
+                .iter()
+                .take_while(|l| !l.contains("NETWORK · DIAGNOSTICS"))
+                .any(|l| l.contains("next metric lane in focus")),
+            "the Correlation key `m` has a row of its own\n{text}"
         );
     }
 
     /// A description that does not fit wraps, it is never cut to an ellipsis.
-    /// The narrowest panel fills the frame, so the frame is
-    /// the panel; at 34x65 the wrapped list is drawn whole, and only the last line
-    /// (the footer, one sentence rather than a description) may still be cut.
+    /// At 34 columns the help is one column as wide as the body; at the height
+    /// that holds the whole wrapped list no line of the help ends cut. The
+    /// header, the tab bar and the status row are not the help's.
     #[test]
     fn the_help_never_cuts_a_description_it_can_wrap() {
-        let text = help_frame(34, 65, false);
-        assert!(
-            !text.contains("rows "),
-            "34x65 must hold the whole wrapped list\n{text}"
-        );
-        let panel: Vec<&str> = text
-            .lines()
-            .filter(|l| l.starts_with('│') && l.ends_with('│'))
-            .collect();
-        let body = &panel[..panel.len() - 1];
-        for line in body {
-            let drawn = line.trim_end_matches('│');
+        let text = help_frame(34, whole_list_height(34), false);
+        let lines: Vec<&str> = text.lines().collect();
+        assert!(lines.len() > 3);
+        for line in &lines[2..lines.len() - 1] {
             assert!(
-                !drawn.trim_end().ends_with('…'),
-                "a description was cut, not wrapped: {line:?}"
+                !line.contains('…'),
+                "a help line was cut, not wrapped: {line:?}"
             );
         }
     }
@@ -4988,17 +5229,11 @@ mod tests {
         // rows that wrap at this width, so it is measured here rather than
         // written down: what the panel owes the reader is the boundary, that
         // one row less says where the window is instead of dropping rows.
-        let fit = (20..90u16)
-            .find(|h| !help_frame(120, *h, false).contains("rows 1-"))
-            .expect("some height holds the whole list");
+        let fit = whole_list_height(120);
         let short = help_frame(120, fit - 1, false);
         assert!(
-            short.contains("rows 1-"),
+            hides_rows(&short),
             "one row less must window the list\n{short}"
-        );
-        assert!(
-            fit <= 65,
-            "the whole list stays within a tall terminal: {fit} rows"
         );
     }
 
@@ -5010,23 +5245,39 @@ mod tests {
         app.help = true;
         let top = render_to_string(&app, 60, 20);
         assert!(top.contains("GLOBAL KEYS"), "{top}");
-        assert_eq!(
-            app.help_cap.get(),
-            16,
-            "the renderer must tell the keys how many lines fit"
-        );
+        // The renderer tells the keys how many rows one page shows: the key
+        // rows drawn in this frame.
+        let drawn = crate::ui::help::key_rows()
+            .iter()
+            .filter(|k| {
+                top.lines()
+                    .any(|l| l.starts_with(&format!(" {:<12} ", k.keys)))
+            })
+            .count();
+        assert!(app.help_cap.get() > 0);
         assert!(
-            !top.contains("DNS (Tab 8)"),
+            usize::from(app.help_cap.get()) <= drawn,
+            "the page is the rows drawn: {} of {drawn}",
+            app.help_cap.get()
+        );
+        let last = crate::ui::help::rows()
+            .into_iter()
+            .rev()
+            .find_map(|row| match row {
+                crate::ui::help::HelpRow::Heading(h) => Some(h),
+                crate::ui::help::HelpRow::Key(_) => None,
+            })
+            .expect("a last section");
+        assert!(
+            !top.contains(last),
             "the last section cannot fit in a 16 line window\n{top}"
         );
         app.help_off = u16::MAX;
         let end = render_to_string(&app, 60, 20);
-        assert!(end.contains("DNS (Tab 8)"), "{end}");
-        let total = crate::ui::help::rows().len();
-        assert!(
-            end.contains(&format!("rows {}-{total} of {total}", total - 15)),
-            "{end}"
-        );
+        let (label, _) = crate::keys::section_parts(last);
+        assert!(end.contains(label), "{end}");
+        assert!(end.contains("rows above"), "{end}");
+        assert!(!end.contains("more row"), "{end}");
         assert!(!end.contains("GLOBAL KEYS"), "{end}");
     }
 
@@ -5051,20 +5302,679 @@ mod tests {
     }
 
     /// The tab sections follow the tab bar, so `?` on a later tab never opens
-    /// above an earlier one, and every tab but Signal (whose keys are all
-    /// global) has a section to open on.
+    /// above an earlier one, and every tab has a section to open on.
     #[test]
     fn the_help_headings_follow_the_tab_order() {
         let mut last = 0;
         for tab in Tab::ALL {
             let row = crate::ui::help::section_row(tab);
-            if tab == Tab::Signal {
-                assert_eq!(row, 0, "Signal has no section of its own");
-                continue;
-            }
             assert!(row > last, "{tab:?} at row {row} sits above row {last}");
             last = row;
         }
+    }
+
+    /// The help takes the body only: the header and the tab bar draw as they
+    /// do without it, and the status row names the help's own keys.
+    #[test]
+    fn the_help_keeps_the_bars_and_fills_the_body() {
+        let digits = |l: &str| {
+            l.chars()
+                .filter(|c| !c.is_ascii_digit())
+                .collect::<String>()
+        };
+        for tab in Tab::ALL {
+            let mut app = fixture_app();
+            app.tab = tab;
+            let closed = render_to_string(&app, 120, 40);
+            app.help = true;
+            let open = render_to_string(&app, 120, 40);
+            let (c, o): (Vec<&str>, Vec<&str>) = (closed.lines().collect(), open.lines().collect());
+            assert_eq!(digits(c[0]), digits(o[0]), "{tab:?}: the header moved");
+            assert_eq!(c[1], o[1], "{tab:?}: the tab bar moved");
+            assert!(o[2].starts_with(" HELP"), "{tab:?}: {}", o[2]);
+            let status = o.last().expect("a status row");
+            assert!(status.contains("j/k move"), "{tab:?}: {status}");
+        }
+    }
+
+    /// No help line is cut at 80x24, on any tab, in any palette, ASCII
+    /// included; 60x12 still draws the help with a key row and its window line.
+    /// Metrics at every size: each entry is reached with the move keys, the
+    /// selected entry is on screen, every line of its explanation is reached by
+    /// reading on, and no line ends cut, in both glyph sets and every palette.
+    #[test]
+    fn metrics_reach_every_row_at_five_sizes() {
+        use crate::help_metrics::{metric_help, Limits, MetricId};
+        let flat = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+        for (w, h) in [(60u16, 12u16), (80, 24), (100, 28), (120, 40), (212, 68)] {
+            for (n, name) in crate::theme::names().iter().enumerate() {
+                for ascii in [false, true] {
+                    let mut app = fixture_app();
+                    app.theme = crate::theme::Theme::get(name);
+                    if ascii {
+                        app.graph = crate::theme::GraphStyle::Ascii;
+                    }
+                    app.help = true;
+                    app.help_part = crate::app::HelpPart::Metrics;
+                    app.help_off = 1;
+                    let mut seen: Vec<(MetricId, String)> = Vec::new();
+                    for _ in 0..400 {
+                        let text = render_to_string(&app, w, h);
+                        let lines: Vec<&str> = text.lines().collect();
+                        let body = &lines[2..lines.len() - 1];
+                        for line in body {
+                            assert!(!line.contains('…'), "{w}x{h} {name}: cut: {line:?}\n{text}");
+                            if ascii {
+                                assert!(
+                                    !line.contains(['─', '█', '░', '▼', '▲', '┊']),
+                                    "{w}x{h} {name}: not ASCII: {line:?}"
+                                );
+                            }
+                        }
+                        let id = crate::ui::help::selected_metric(&app).expect("an entry");
+                        assert!(
+                            body.iter().any(|l| l.contains(&format!(" {} ", id.name()))),
+                            "{w}x{h}: {id:?} is not on screen\n{text}"
+                        );
+                        let col = if w >= crate::ui::help::TWO_COLUMNS {
+                            25
+                        } else {
+                            0
+                        };
+                        let right: String = body
+                            .iter()
+                            .map(|l| l.chars().skip(col).collect::<String>())
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        seen.push((id, flat(&right)));
+                        let (off, detail) = (app.help_off, app.help_detail);
+                        crate::ui::help::step_selection(&mut app, 1);
+                        if (app.help_off, app.help_detail) == (off, detail) {
+                            break;
+                        }
+                    }
+                    let reached: Vec<MetricId> = seen.iter().map(|(id, _)| *id).collect();
+                    for id in MetricId::ALL {
+                        assert!(reached.contains(id), "{w}x{h}: {id:?} never selected");
+                    }
+                    // The full text check once per size: it reads every field.
+                    if n > 0 || ascii {
+                        continue;
+                    }
+                    for id in MetricId::ALL {
+                        let all: String = seen
+                            .iter()
+                            .filter(|(s, _)| s == id)
+                            .map(|(_, t)| t.as_str())
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        let help = metric_help(*id, &Limits::CODE);
+                        for field in [&help.measures, &help.read, &help.absent] {
+                            for word in field.split_whitespace() {
+                                assert!(all.contains(word), "{w}x{h} {id:?}: {word:?} never shown");
+                            }
+                        }
+                        assert!(all.contains(&flat(&help.shown)), "{w}x{h} {id:?}: shown on");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Put a session on `id`, as the page keys would.
+    fn put_on(app: &mut App, id: crate::help_pages::PageId) {
+        use crate::help_pages::PageId;
+        use crate::network::view::NetworkPage as P;
+        match id {
+            PageId::Tab(t) => app.select_tab(t),
+            PageId::Classic => {
+                app.select_tab(Tab::Network);
+                app.net.classic = true;
+            }
+            PageId::Net(p) => {
+                app.select_tab(Tab::Network);
+                app.net.classic = false;
+                app.net.page = p.index();
+            }
+            PageId::Topo(v) => {
+                app.select_tab(Tab::Network);
+                app.net.classic = false;
+                app.net.page = P::Topology.index();
+                app.net.topo.view = v;
+            }
+        }
+    }
+
+    /// No help line is cut anywhere in it, not only at its end: This page of
+    /// every page, Metrics and All keys, a window at a time, at every size
+    /// below.
+    /// The header, the tab bar and the status row are not the help's.
+    #[test]
+    fn no_help_line_is_cut_anywhere() {
+        use crate::app::HelpPart;
+        use crate::help_pages::PageId;
+        let walk = |app: &mut App, w: u16, h: u16, what: &str| {
+            for _ in 0..200 {
+                let text = render_to_string(app, w, h);
+                let lines: Vec<&str> = text.lines().collect();
+                for line in &lines[2..lines.len() - 1] {
+                    assert!(!line.contains('…'), "{what} {w}x{h}: cut: {line:?}\n{text}");
+                }
+                let at = (app.help_off, app.help_detail);
+                let page = app.help_cap.get().max(1) as i16;
+                crate::ui::help::step_selection(app, page);
+                if (app.help_off, app.help_detail) == at {
+                    break;
+                }
+            }
+        };
+        for (w, h) in [(60u16, 12u16), (80, 24), (100, 28), (120, 40), (212, 68)] {
+            for id in PageId::all() {
+                let mut app = fixture_app();
+                put_on(&mut app, id);
+                app.help = true;
+                app.help_part = HelpPart::Page;
+                walk(&mut app, w, h, &format!("{id:?} This page"));
+            }
+            for part in [HelpPart::Metrics, HelpPart::Keys] {
+                let mut app = fixture_app();
+                app.help = true;
+                app.help_part = part;
+                walk(&mut app, w, h, &format!("{part:?}"));
+            }
+        }
+        // The longest name keeps two spaces before its line.
+        let mut app = fixture_app();
+        app.select_tab(Tab::Dns);
+        app.help = true;
+        app.help_part = HelpPart::Page;
+        let text = render_to_string(&app, 120, 40);
+        assert!(text.contains("repeated name  one name"), "{text}");
+    }
+
+    /// A session with every figure the pages draw: the fixture's radio read,
+    /// a history behind it, replies on one target and a DNS run.
+    fn full_app() -> App {
+        use crate::network::ProbeOutcome;
+        // A public address, so the DNS page has an outside reading to judge by.
+        const OUTSIDE: &str = "9.9.9.9";
+        let mut app = fixture_app();
+        app.demo_history(240);
+        app.net.target(OUTSIDE).unwrap();
+        let now = app.net.now();
+        for i in 0..40u32 {
+            let at = now - u64::from(40 - i) * 1000;
+            let mut s = net_sample(
+                &app,
+                i,
+                at,
+                ProbeOutcome::Success,
+                Some(20.0 + f64::from(i % 7)),
+            );
+            s.addr = Some(OUTSIDE.into());
+            app.net.ingest(s);
+        }
+        let r = crate::network::dns::sample_report(&[5.0; 10], &[30.0; 10], None);
+        app.dns.report = Some((r, now));
+        app
+    }
+
+    /// Whether `word` stands in `text` as a word of its own, any case.
+    fn has_word(text: &str, word: &str) -> bool {
+        let (text, word) = (text.to_lowercase(), word.to_lowercase());
+        text.match_indices(&word).any(|(i, _)| {
+            let before = text[..i].chars().next_back();
+            let after = text[i + word.len()..].chars().next();
+            !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+        })
+    }
+
+    /// NUMBERS HERE lists what the page draws, under the word the page uses,
+    /// and every figure's "Shown on" names exactly the pages that list it.
+    /// Measured at 212x68, where every page draws all it can; the header,
+    /// the tab bar, the Network page bar and the status row are skipped, so a
+    /// page name or a key hint never counts as the figure.
+    #[test]
+    fn every_listed_number_is_drawn() {
+        use crate::help_metrics::{
+            metric_help, name_on, numbers_on, page_label, Limits, MetricGroup, MetricId,
+        };
+        use crate::help_pages::PageId;
+        use crate::network::view::NetworkPage as P;
+        for id in PageId::all() {
+            let mut app = full_app();
+            put_on(&mut app, id);
+            let text = render_to_string(&app, 212, 68);
+            let lines: Vec<&str> = text.lines().collect();
+            let body: String = lines[2..lines.len() - 1]
+                .iter()
+                .filter(|l| {
+                    !P::ALL
+                        .iter()
+                        .all(|p| l.contains(p.title()) || l.contains(&p.title().to_uppercase()))
+                })
+                .copied()
+                .collect::<Vec<_>>()
+                .join("\n");
+            for m in numbers_on(id) {
+                let word = name_on(*m, id);
+                assert!(
+                    has_word(&body, word),
+                    "{id:?} lists {m:?} as {word:?} and draws none\n{text}"
+                );
+            }
+        }
+        for m in MetricId::ALL
+            .iter()
+            .filter(|m| m.group() != MetricGroup::States)
+        {
+            let shown = metric_help(*m, &Limits::CODE).shown;
+            let named: Vec<&str> = shown.split(", ").collect();
+            let want: Vec<String> = PageId::all()
+                .into_iter()
+                .filter(|p| numbers_on(*p).contains(m))
+                .map(|p| match name_on(*m, p) {
+                    w if w == m.name() => page_label(p),
+                    w => format!("{} (as {w})", page_label(p)),
+                })
+                .collect();
+            assert_eq!(named, want, "{m:?}");
+        }
+        assert_eq!(
+            metric_help(MetricId::P50, &Limits::CODE).shown,
+            "Dashboard, Network Overview, Network Latency, Network Speed, \
+             Network Topology PATH, Network Diagnostics"
+        );
+        assert!(metric_help(MetricId::Rtt, &Limits::CODE)
+            .shown
+            .starts_with("Dashboard (as latency), "));
+    }
+
+    /// The other way round: a figure a page draws under its own word is a
+    /// figure its NUMBERS HERE lists. Two exceptions: Traffic's p50 and p95
+    /// are the router rate's percentiles, which Metrics does not explain (its
+    /// P50 and P95 are reply times), and Device names radio fields without
+    /// drawing their values.
+    #[test]
+    fn every_drawn_number_is_listed() {
+        use crate::help_metrics::{name_on, numbers_on, MetricGroup, MetricId};
+        use crate::help_pages::PageId;
+        use crate::network::view::NetworkPage as P;
+        let mut drawn_on_bands = Vec::new();
+        let mut unlisted = Vec::new();
+        for id in PageId::all() {
+            let mut app = full_app();
+            put_on(&mut app, id);
+            let text = render_to_string(&app, 212, 68);
+            let lines: Vec<&str> = text.lines().collect();
+            let body: String = lines[2..lines.len() - 1]
+                .iter()
+                .filter(|l| {
+                    !P::ALL
+                        .iter()
+                        .all(|p| l.contains(p.title()) || l.contains(&p.title().to_uppercase()))
+                })
+                .copied()
+                .collect::<Vec<_>>()
+                .join("\n");
+            for m in MetricId::ALL
+                .iter()
+                .filter(|m| m.group() != MetricGroup::States)
+            {
+                let word = name_on(*m, id);
+                let rate_percentile =
+                    id == PageId::Tab(Tab::Traffic) && matches!(m, MetricId::P50 | MetricId::P95);
+                // Device's endpoint table names the fields an endpoint
+                // carries (`RSRP, RSRQ, SINR, cell ids`): a name, no value.
+                let field_name = id == PageId::Tab(Tab::Device) && m.group() == MetricGroup::Radio;
+                if !has_word(&body, word) || rate_percentile || field_name {
+                    continue;
+                }
+                if id == PageId::Tab(Tab::Bands) {
+                    drawn_on_bands.push(*m);
+                }
+                if !numbers_on(id).contains(m) {
+                    unlisted.push(format!("{id:?} draws {m:?} as {word:?}"));
+                }
+            }
+        }
+        assert!(unlisted.is_empty(), "drawn and not listed: {unlisted:#?}");
+        // The session draws the Bands table, so the check above had figures
+        // to find there.
+        assert!(
+            drawn_on_bands.contains(&MetricId::Sinr) && drawn_on_bands.contains(&MetricId::Rsrp),
+            "{drawn_on_bands:?}"
+        );
+    }
+
+    /// Every Network page has a line of its own in NETWORK PAGES.
+    #[test]
+    fn every_network_page_has_a_brief() {
+        for p in crate::help_pages::network_pages() {
+            assert!(
+                !crate::help_pages::page_brief(p).trim().is_empty(),
+                "{p:?} has no brief"
+            );
+        }
+    }
+
+    /// The radio ruler is a scale, not a fill: at most `RULER_CELLS` wide and
+    /// one column clear of the right edge, at every size.
+    #[test]
+    fn the_radio_ruler_stays_narrow() {
+        for (w, h) in [(60u16, 12u16), (80, 24), (100, 28), (120, 40), (212, 68)] {
+            let mut app = fixture_app();
+            app.help = true;
+            app.help_part = crate::app::HelpPart::Metrics;
+            app.help_off = crate::ui::help::metric_row(crate::help_metrics::MetricId::Rsrp);
+            let text = render_to_string(&app, w, h);
+            let bar = text
+                .lines()
+                .find(|l| l.contains(['█', '░']))
+                .unwrap_or_else(|| panic!("{w}x{h}: no ruler\n{text}"));
+            let cells: Vec<char> = bar.chars().collect();
+            let is_bar = |c: &char| ['█', '░', '┊'].contains(c);
+            let first = cells.iter().position(is_bar).unwrap();
+            let last = cells.iter().rposition(is_bar).unwrap();
+            assert!(
+                last - first < crate::ui::help::RULER_CELLS,
+                "{w}x{h}: {} cells: {bar:?}",
+                last - first + 1
+            );
+            assert!(
+                last + 2 <= usize::from(w),
+                "{w}x{h}: the ruler meets the edge: {bar:?}"
+            );
+        }
+    }
+
+    /// NETWORK PAGES lists every Network page on each of them and on Classic,
+    /// whole at every size below: each name with its whole line, never cut, the
+    /// name and its line starting together below two columns, and the page
+    /// in view marked in words. The count follows the page list and the
+    /// Topology views.
+    #[test]
+    fn network_pages_list_every_page() {
+        use crate::app::HelpPart;
+        use crate::help_pages::{network_pages, page_brief, PageId};
+        use crate::network::view::{NetworkPage, TopoView};
+        use crate::ui::help::{page_blocks, selected_item, step_selection, HelpItem};
+        let flat = |s: &str| {
+            s.replace(['│', '|'], " ")
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let pages = network_pages();
+        assert_eq!(
+            pages.len(),
+            NetworkPage::ALL.len() - 1 + TopoView::ALL.len()
+        );
+        let name = |p: PageId| match p {
+            PageId::Net(n) => n.title().to_string(),
+            PageId::Topo(v) => format!("Topology {}", v.label()),
+            _ => unreachable!(),
+        };
+        let mut froms = pages.clone();
+        froms.push(PageId::Classic);
+        for (w, h) in [(60u16, 12u16), (80, 24), (100, 28), (120, 40), (212, 68)] {
+            for from in &froms {
+                let mut app = fixture_app();
+                put_on(&mut app, *from);
+                app.help = true;
+                app.help_part = HelpPart::Page;
+                let goto: Vec<(PageId, bool)> = page_blocks(&app)
+                    .iter()
+                    .flat_map(|b| b.items.iter())
+                    .filter_map(|i| match i {
+                        HelpItem::Goto { page, here } => Some((*page, *here)),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(goto.iter().map(|g| g.0).collect::<Vec<_>>(), pages);
+                let marked: Vec<PageId> = goto.iter().filter(|g| g.1).map(|g| g.0).collect();
+                let want: Vec<PageId> = pages.iter().copied().filter(|p| p == from).collect();
+                assert_eq!(marked, want, "{from:?}: the page in view");
+                app.help_off = 0;
+                let mut seen = String::new();
+                let mut lines_seen: Vec<String> = Vec::new();
+                for _ in 0..40 {
+                    let text = render_to_string(&app, w, h);
+                    let lines: Vec<&str> = text.lines().collect();
+                    for line in &lines[2..lines.len() - 1] {
+                        assert!(!line.contains('…'), "{w}x{h} {from:?}: cut: {line:?}");
+                        let col: String = if w >= crate::ui::help::TWO_COLUMNS {
+                            line.chars().take(usize::from((w - 3) / 2)).collect()
+                        } else {
+                            line.to_string()
+                        };
+                        seen.push_str(&col);
+                        seen.push(' ');
+                        lines_seen.push(col);
+                    }
+                    if !matches!(selected_item(&app), Some(HelpItem::Goto { .. }))
+                        && app.help_off > 0
+                    {
+                        break;
+                    }
+                    step_selection(&mut app, 1);
+                }
+                let seen = flat(&seen);
+                for (p, here) in &goto {
+                    let brief = page_brief(*p);
+                    let line = if *here {
+                        format!("{} you are here · {brief}", name(*p))
+                    } else {
+                        format!("{} {brief}", name(*p))
+                    };
+                    assert!(
+                        seen.contains(&line),
+                        "{w}x{h} {from:?}: {line:?} not whole in\n{seen}"
+                    );
+                    if w < crate::ui::help::TWO_COLUMNS {
+                        let first = if *here {
+                            "you"
+                        } else {
+                            brief.split(' ').next().unwrap()
+                        };
+                        assert!(
+                            lines_seen
+                                .iter()
+                                .any(|l| flat(l).contains(&format!("{} {first}", name(*p)))),
+                            "{w}x{h} {from:?}: {:?} and its line start apart",
+                            name(*p)
+                        );
+                    }
+                }
+            }
+        }
+        // Other tabs carry no such list.
+        let mut app = fixture_app();
+        app.help = true;
+        app.help_part = HelpPart::Page;
+        assert!(!render_to_string(&app, 120, 40).contains("NETWORK PAGES"));
+    }
+
+    /// A limit reaches the screen: the RSRP explanation prints the bands the
+    /// code judges by.
+    #[test]
+    fn the_metrics_screen_prints_the_code_limits() {
+        let mut app = fixture_app();
+        app.help = true;
+        app.help_part = crate::app::HelpPart::Metrics;
+        app.help_off = crate::ui::help::metric_row(crate::help_metrics::MetricId::Rsrp);
+        let text = render_to_string(&app, 120, 40);
+        for v in [crate::radio::RSRP_GOOD_DBM, crate::radio::RSRP_FAIR_DBM] {
+            assert!(text.contains(&format!("from {v:.0} dBm")), "{v}\n{text}");
+        }
+    }
+
+    /// From two columns every key row prints its full text, wrapped, on both
+    /// sections: widening the screen never hides what a narrow one says.
+    #[test]
+    fn every_full_text_shows_from_100_columns() {
+        use crate::app::HelpPart;
+        use crate::ui::help::{blocks_for, help_selectable, page_blocks, HelpItem};
+        let flat = |s: &str| {
+            s.replace(['│', '|'], " ")
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        for (w, h) in [(100u16, 28u16), (120, 40), (140, 50)] {
+            let cw = ((w - 3) / 2) as usize;
+            for part in [HelpPart::Page, HelpPart::Keys] {
+                for tab in Tab::ALL {
+                    let mut app = fixture_app();
+                    app.tab = tab;
+                    app.help = true;
+                    app.help_part = part;
+                    let blocks = match part {
+                        HelpPart::Page => page_blocks(&app),
+                        _ => blocks_for(false),
+                    };
+                    let mut seen = String::new();
+                    for (i, on) in help_selectable(&blocks).into_iter().enumerate() {
+                        if !on {
+                            continue;
+                        }
+                        app.help_off = i as u16;
+                        let text = render_to_string(&app, w, h);
+                        let lines: Vec<&str> = text.lines().collect();
+                        for col in 0..2 {
+                            let mut column = String::new();
+                            for line in &lines[2..lines.len() - 1] {
+                                let cells: Vec<char> = line.chars().collect();
+                                let from = (col * (cw + 3)).min(cells.len());
+                                let to = (from + cw).min(cells.len());
+                                column.extend(&cells[from..to]);
+                                column.push(' ');
+                            }
+                            seen.push_str(&flat(&column));
+                            seen.push_str(" ¶ ");
+                        }
+                    }
+                    for b in &blocks {
+                        for item in &b.items {
+                            if let HelpItem::Key { keys, full, .. } = item {
+                                assert!(
+                                    seen.contains(&flat(full)),
+                                    "{w}x{h} {part:?} {tab:?}: {keys} lost {full:?}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The help's status row starts with the way out and the sections, so an
+    /// 80 column screen shows both on every tab.
+    #[test]
+    fn the_help_close_keys_fit_80_columns() {
+        for tab in Tab::ALL {
+            let mut app = fixture_app();
+            app.tab = tab;
+            app.help = true;
+            let text = render_to_string(&app, 80, 24);
+            let status = text.lines().last().unwrap_or_default();
+            for want in ["? or Esc close", "←/→ section"] {
+                assert!(status.contains(want), "{tab:?}: {want} missing: {status:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_help_fits_80x24_and_draws_at_60x12() {
+        for name in crate::theme::names() {
+            for ascii in [false, true] {
+                for tab in Tab::ALL {
+                    let mut app = fixture_app();
+                    app.theme = crate::theme::Theme::get(name);
+                    if ascii {
+                        app.graph = crate::theme::GraphStyle::Ascii;
+                    }
+                    app.tab = tab;
+                    app.help = true;
+                    let text = render_to_string(&app, 80, 24);
+                    let lines: Vec<&str> = text.lines().collect();
+                    for line in &lines[2..lines.len() - 1] {
+                        assert!(
+                            !line.contains('…'),
+                            "{name} {tab:?}: cut at 80x24: {line:?}"
+                        );
+                        if ascii {
+                            assert!(
+                                !line.contains('─') && !line.contains('▼') && !line.contains('▲'),
+                                "{name} {tab:?}: not ASCII: {line:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        let mut app = fixture_app();
+        app.help = true;
+        let small = render_to_string(&app, 60, 12);
+        assert!(small.contains(" HELP"), "{small}");
+        assert!(small.contains("quit"), "{small}");
+        assert!(small.contains("more rows"), "{small}");
+        // This page of every page, both glyph sets, and at 60x12 too.
+        use crate::help_pages::PageId;
+        use crate::network::view::NetworkPage as P;
+        for id in PageId::all() {
+            for ascii in [false, true] {
+                let mut app = fixture_app();
+                if ascii {
+                    app.graph = crate::theme::GraphStyle::Ascii;
+                }
+                match id {
+                    PageId::Tab(t) => app.tab = t,
+                    PageId::Classic => {
+                        app.tab = Tab::Network;
+                        app.net.classic = true;
+                    }
+                    PageId::Net(p) => {
+                        app.tab = Tab::Network;
+                        app.net.page = P::ALL.iter().position(|x| *x == p).unwrap();
+                    }
+                    PageId::Topo(v) => {
+                        app.tab = Tab::Network;
+                        app.net.page = P::ALL.iter().position(|x| *x == P::Topology).unwrap();
+                        app.net.topo.view = v;
+                    }
+                }
+                app.help = true;
+                app.help_part = crate::app::HelpPart::Page;
+                let text = render_to_string(&app, 80, 24);
+                assert!(text.contains("you are on"), "{id:?}\n{text}");
+                // The build stays on the help's top line beside the place.
+                let version = concat!(" v", env!("CARGO_PKG_VERSION"), " ");
+                assert!(
+                    text.lines().nth(2).unwrap_or_default().contains(version),
+                    "{id:?}\n{text}"
+                );
+                let lines: Vec<&str> = text.lines().collect();
+                for line in &lines[2..lines.len() - 1] {
+                    assert!(!line.contains('…'), "{id:?}: cut at 80x24: {line:?}");
+                }
+                let small = render_to_string(&app, 60, 12);
+                assert!(small.contains(" HELP"), "{id:?}\n{small}");
+            }
+        }
+    }
+
+    /// From 100 columns the blocks sit in two columns: one line carries two
+    /// headings. One column less, never.
+    #[test]
+    fn the_help_takes_two_columns_from_100() {
+        let two = crate::ui::help::TWO_COLUMNS;
+        let headings = |l: &str| l.matches(" ──").count();
+        let wide = help_frame(two, 40, false);
+        assert!(wide.lines().any(|l| headings(l) == 2), "{wide}");
+        let narrow = help_frame(two - 1, 40, false);
+        assert!(narrow.lines().all(|l| headings(l) < 2), "{narrow}");
     }
 
     #[test]

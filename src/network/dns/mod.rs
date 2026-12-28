@@ -15,11 +15,13 @@ mod wire;
 pub use resolvers::{resolvers_from, DnsServer, ResolverKind, ResolverList};
 pub use run::{
     dns_gate, run_dns, DnsGroup, DnsPlanRun, DnsQuery, DnsReport, DnsSoftware, DnsStats,
+    MAX_QUERIES,
 };
 pub use session::DnsSession;
 pub use verdict::{
-    is_public_addr, judge_dns, network_reading, DnsConfidence, DnsJudgement, DnsReading,
-    DnsVerdict, DnsVersus,
+    is_public_addr, judge_dns, network_reading, ratio_word, slow_limit, DnsConfidence,
+    DnsJudgement, DnsReading, DnsVerdict, DnsVersus, MIN_REPLIES, SLOW_MS, SLOW_RATIO,
+    SURE_ANSWERS, WINDOW_MS,
 };
 pub use wire::{check_test_name, decode_reply, encode_query, DnsDecoded, DnsOutcome, DnsQuestion};
 

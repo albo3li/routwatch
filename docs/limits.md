@@ -115,8 +115,8 @@ why each one is stated instead of hidden.
   4. *Classification bounds*, the good, fair and poor cuts of the gauges: RSRP -80 and
      -100 dBm, RSRQ -10 and -15 dB, SINR 20 and 10 dB, RSSI -75 and -95 dBm. These are
      display bands, not limits, and say nothing about whether a value is valid. They
-     live in one place (`src/radio.rs`), which the theme paints and the advisor and
-     the antenna class read.
+     live in one place (`src/radio.rs`), which the theme paints, the Signal gauges
+     and the help's Metrics section draw, and the advisor and the antenna class read.
 - **LINK · PHY bars show a spec domain, not a verdict**: the Signal tab draws MCS
   over 0 to 28, CQI over 0 to 15 and UE transmit power over -40 to 23 dBm (power
   class 3) for each leg it has, when the screen leaves the signal graphs their
@@ -275,7 +275,10 @@ why each one is stated instead of hidden.
   was tried, so it describes that write, not every possible one. routwatch reads that
   flag before writing and stops with "nothing was sent"; the snapshot carries
   `editable: false`, so the DNS tab, the dashboard panel and the confirm modal say
-  the setting is absent instead of offering it. A router that does not answer the
+  the setting is absent instead of offering it, and `d` opens no form there. Where the
+  setting is offered, the TUI takes the pair in a form (Primary and Secondary, prefilled
+  from the router): Review checks two IPv4 addresses and opens the confirm modal, and only
+  `y` with `--allow-write` sends it. A router that does not answer the
   endpoint at all is still attempted: a missing flag is not a no.
 - **A Wi-Fi radio write echoes the whole switch document**: `wlan/status-switch-settings`
   lists every radio by `index` and a TR-098 `ID`, never by band, so the CLI, the
@@ -790,7 +793,7 @@ why each one is stated instead of hidden.
   than the session and no keystroke costs a file read. A replay lists only the cells of the
   frames played so far, built in memory from the recording: it neither reads nor writes the
   live catalog, and `preview` shows an empty list.
-- **The build is named in the header from 70 columns up, and in the help title always**:
+- **The build is named in the header from 70 columns up, and on the help's top line always**:
   a support question starts with which build is running, and a screenshot of the header
   answers it without a command. The header keeps the 34 columns it reserves for its left
   side: the version grows the brand's span and the detail beside it is given that much

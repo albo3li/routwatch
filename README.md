@@ -112,8 +112,8 @@ or address appears in any of them. How they were made:
 | ![Latency drawn as a Kitty RGBA image](docs/screenshots/renderers/kitty-latency.png) | ![Latency in the ASCII graph style](docs/screenshots/renderers/ascii-latency.png) |
 | **Detailed layout, 200x55** | **Compact terminal, 100x30** |
 | ![Dashboard at 200x55](docs/screenshots/detailed/01-dashboard.png) | ![Dashboard at 100x30](docs/screenshots/compact/dashboard.png) |
-| **Help overlay** (`?`) | **Write review, writes off** |
-| ![Help overlay](docs/screenshots/states/help.png) | ![Bands write review without --allow-write](docs/screenshots/states/bands-write-review.png) |
+| **Help screen** (`?`) | **Write review, writes off** |
+| ![Help screen](docs/screenshots/states/help.png) | ![Bands write review without --allow-write](docs/screenshots/states/bands-write-review.png) |
 
 The full index, with every file and the size it was captured at, is in
 [`docs/screenshots/README.md`](docs/screenshots/README.md).
@@ -140,10 +140,10 @@ press `Enter`, and `x` cancels them.
 - **Evidence, not guesses**: every topology link says whether it was observed, reported by
   the router, measured, inferred or unverified, and Correlation shows what happened at the
   same time, never what caused it.
-- **Recording**: `*` records the Network tab to a redacted `.rwr` file that `routwatch
+- **Recording**: `*` on Network Overview records the Network tab to a redacted `.rwr` file that `routwatch
   replay` plays back without probing.
 
-Details: [`docs/network.md`](docs/network.md) · keys: [`docs/keys.md`](docs/keys.md#network).
+Details: [`docs/network.md`](docs/network.md) · keys: [`docs/keys.md`](docs/keys.md#network-tab-4).
 
 ## Radio Intelligence
 
@@ -185,7 +185,7 @@ routwatch                              # read-only TUI
 routwatch --allow-write                # the same TUI with the write keys enabled
 ```
 
-Press `?` for the keys of the tab you are on and `,` for the settings overlay. The
+Press `?` for what the page you are on answers and its keys, and `,` for the settings overlay. The
 password can come from `--password-stdin`, `ROUTWATCH_PASSWORD`, `secret-tool` or the
 config file. Every key of the config file: [`docs/configuration.md`](docs/configuration.md).
 
@@ -212,14 +212,15 @@ without a router session. Every command, flag, exit code and `--redact` rule:
 | Key | Action |
 |---|---|
 | `1`-`9`, `0`, `Tab`, `Shift+Tab` | switch tab |
-| `?` | help for the tab in view |
+| `?` | help: this page, what each figure means, every key; `/` searches it |
+| `:` | the section's commands with their values; `Enter` opens a choice, a whole list or a form |
 | `,` or `S` | settings: theme, view, refresh, budget, report identity |
 | `i` | event feed |
 | `v` / `t` | cycle the view (full, gauges, lite, dense) / the colour theme |
 | `r`, `[` / `]`, `P` | refresh now, refresh period, pause polling |
 | `Left` `Right` | Network pages |
-| `Enter`, `x`, `u`, `o`, `m`, `w` | Network: start a probe, cancel, add a host, ICMP or TCP, mode, time window |
-| `T` | speed test (asks first) |
+| `Enter`, `x`, `u`, `o`, `m`, `w` | Network Latency: start a probe, cancel, add a host, ICMP or TCP, mode, time window |
+| `T`, `p` | Network Speed & Quality: speed test (asks first), ping a host |
 | `z` | Topology: MAP, HOST, PATH |
 | `d` | radio details on Bands, Signal and Align |
 | `q` | quit |
@@ -330,7 +331,8 @@ resolver this host uses and tell a slow resolver from a slow network.
 Planned directions, with no date or version number promised:
 
 - **Phase VI: Contextual Help & Interactive Reference**: help for each tab and Network
-  page, searchable, with metric explanations and examples, offline in the terminal.
+  page, searchable, with metric explanations and the steps of each page's main task,
+  offline in the terminal. Explanatory drawings of the charts are deferred.
 - **Phase VII: Mouse Interaction & Interactive Charts**: optional mouse support for tabs,
   rows, chart samples and topology nodes, with every action kept on the keyboard.
 

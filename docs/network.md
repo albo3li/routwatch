@@ -2,7 +2,7 @@
 
 This file answers: what the Network section measures, how each sub-page reads its
 data, how a probe starts and stops, and what a recording keeps. Keys are listed in
-[keys.md](keys.md#network); the limits are collected in [limits.md](limits.md#network-measurements).
+[keys.md](keys.md#network-tab-4); the limits are collected in [limits.md](limits.md#network-measurements).
 
 ## What it is
 
@@ -27,16 +27,17 @@ Host measurement engine (ICMP / TCP probes, speed test phases)         │
 
 ## The six sub-pages
 
-`Left` and `Right` move between them; `c` toggles Classic.
+`Left` and `Right` move between them; `c` on Overview toggles Classic. Each page answers its
+own keys; a key pressed on another page names the page it acts on.
 
 | Page | What it shows |
 |---|---|
 | Overview | a metric strip (RTT, jitter, loss, and the download and upload of the running or newest test, each labelled live, run, result, partial, failed or saved; only the transfer that is running is live, so neither is live during recovery), fifteen-minute trends (an empty row says `no samples in the last 15 min` with the age of the newest reading, or that nothing was measured in this session), the radio and router STATE card and the latest events |
 | Latency | each target on its own scale over one shared time window: RTT with missing replies as marks under the line, never as zero, its statistics, an inspector for the pinned sample and the reply distribution |
-| Speed & Quality | MEASUREMENT: the phase line (idle, download, upload, recovery), then a DOWNLOAD and an UPLOAD line chart, each on its own scale from zero and on its own phase's elapsed time, with the interval rate as the line and the running average (bytes over time, from the meter) as a dotted second line; side by side from 110 columns, stacked below. The title of each says now, average and peak while it runs, `run avg` once its transfer ended inside the run, `result` (the transfer's own bytes over its window, the figure the saved test holds) with the sampled average beside it once the run completed, `partial result` when it was cut, and `failed: sampled avg` when the run failed. PHASE LATENCY draws the P50 of idle, download, upload and recovery as bars from zero with their reply counts and the difference from idle; SAVED TESTS draws a download and an upload bar per run (a run with no upload shows `-`, never a zero bar) with the run numbers. Older runs that kept one loaded mean show it as `legacy loaded`, never split into download and upload |
-| Topology | three views, `z` to switch. MAP: from 120 columns a layered map (host, interfaces, gateways, router, access, upstream) with an evidence tag on every connector, the path to the selection, and from 140x40 the selection's relationships and the client inventory; narrower, the same nodes as a tree. HOST: the interfaces table, the selected interface's detail beside its routes and neighbours, and below them the RX and TX rates in one row of one height (byte totals in units, `Enter` for the exact counters, `r` to read the host again), the default routes for both families, neighbours and the source the routing table picks for the target. PATH: the ordered logical relationships from this host to the target with how each is known (`<` `>` select one, long evidence wraps), every other destination with its protocol and port (`n` selects it), the end-to-end figures and an optional `tracepath` run |
-| Correlation | the events first (with their filter, `f`), then RTT, SINR, throughput, RSRP, RSRQ and jitter around the selected event, each lane on its own scale, one cursor, `<` `>` or PgUp PgDn to walk the events. A lane with no data in the window gives its rows to the measured lanes and is named on the lane line (`no data: ...`); with no event in the window the list says what the window holds and names the nearest event outside it as outside |
-| Diagnostics | the targets with their state and age, the measurement slots, the interfaces and router API state; the selected target's attempts by outcome, percentiles, the loss its protocol defines and the timeout policy; its attempts newest first and the important activity, where the same outcome of one run, target and port right after itself folds into one line `first-last ... x N` while every attempt stays in the list (`a` swaps them where both do not fit), the reply distribution and the radio context on wide terminals |
+| Speed & Quality | MEASUREMENT: the phase line (idle, download, upload, recovery), then a DOWNLOAD and an UPLOAD line chart, each on its own scale from zero and on its own phase's elapsed time, with the interval rate as the line and the running average (bytes over time, from the meter) as a dotted second line; side by side from 110 columns, stacked below. The title of each says now, average and peak while it runs, `run avg` once its transfer ended inside the run, `result` (the transfer's own bytes over its window, the figure the saved test holds) with the sampled average beside it once the run completed, `partial result` when it was cut, and `failed: sampled avg` when the run failed. PHASE LATENCY draws the P50 of idle, download, upload and recovery as bars from zero with their reply counts and the difference from idle; SAVED TESTS draws a download and an upload bar per run (a run with no upload shows `-`, never a zero bar) with the run numbers. Older runs that kept one loaded mean show it as `legacy loaded`, never split into download and upload. PING · this host names the last `p` (a line under 100x28; a long host is shortened with `…`, the figures stay whole). In the `:` menu SPEED lists every saved test, newest first, and `Enter` selects one on the page |
+| Topology | three views, `z` to switch (the `:` menu lists them). MAP: from 120 columns a layered map (host, interfaces, gateways, router, access, upstream) with an evidence tag on every connector, the path to the selection, and from 140x40 the selection's relationships and the client inventory; narrower, the same nodes as a tree. HOST: the interfaces table, the selected interface's detail beside its routes and neighbours, and below them the RX and TX rates in one row of one height (byte totals in units, `Enter` for the exact counters, `r` to read the host again), the default routes for both families, neighbours and the source the routing table picks for the target. PATH: the ordered logical relationships from this host to the target with how each is known (`<` `>` select one, long evidence wraps), every other destination with its protocol and port (`n` selects it; with several of the protocol the `:` menu lists them), the end-to-end figures and an optional `tracepath` run |
+| Correlation | the events first (with their filter, `f`; the `:` menu lists the filters and the lanes), then RTT, SINR, throughput, RSRP, RSRQ and jitter around the selected event, each lane on its own scale, one cursor, `<` `>` or PgUp PgDn to walk the events. A lane with no data in the window gives its rows to the measured lanes and is named on the lane line (`no data: ...`); with no event in the window the list says what the window holds and names the nearest event outside it as outside |
+| Diagnostics | the targets with their state and age, the measurement slots, the interfaces and router API state; the selected target's attempts by outcome, percentiles, the loss its protocol defines and the timeout policy; its attempts newest first and the important activity, where the same outcome of one run, target and port right after itself folds into one line `first-last ... x N` while every attempt stays in the list (`a` swaps them where both do not fit; the `:` menu opens the whole ACTIVITY list), the reply distribution and the radio context on wide terminals |
 
 Topology is logical, never a physical map. Every node and link carries its
 evidence: `observed` (this host's own tables), `router` (the CPE's API), `measured`
@@ -69,9 +70,9 @@ say one caused the other.
 
 ## The measurement engine
 
-- **Explicit start**: nothing is probed until you press `Enter` on Latency,
-  Correlation or Diagnostics. The default target is the IPv4 default gateway read
-  from `/proc/net/route` at startup, or `127.0.0.1` when there is none. `u` adds a
+- **Explicit start**: nothing is probed until you press `Enter` on Overview or
+  Latency, or on a target in TARGETS. The default target is the IPv4 default gateway read
+  from `/proc/net/route` at startup, or `127.0.0.1` when there is none. On Latency `u` adds a
   host, `n` moves to the next target, `o` switches between ICMP and TCP (port 443).
 - **One run, bounded**: a run sends at most 60 attempts, one per second. ICMP uses
   the system `ping` (one echo, three-second bound per attempt); TCP connects with a
@@ -92,7 +93,7 @@ say one caused the other.
   no reply, connection refused, unreachable, permission denied, tool unavailable,
   resolution failed, cancelled, internal error or not measured. Statistics use
   replies only; a target with no reply shows `-`, never `0 ms`.
-- **Speed test**: `T` still runs the same speed test. While it runs, latency is
+- **Speed test**: `T` on Speed & Quality (or in Classic) runs the same speed test. While it runs, latency is
   sampled in phases (idle baseline, download, upload), each with its coverage
   (complete, partial, too few replies, cancelled, not measured). Host probes and the
   speed test do not overlap: the test refuses to start while a manual probe runs,
@@ -220,7 +221,7 @@ no frame so far carried network data. `routwatch record` does not fill the
 appendix, so its recordings replay the network pages as not recorded, while every
 router panel replays as before.
 
-`*` on the Network tab starts an interactive recording: a new `tui-<time>.rwr` file
+`*` on Network Overview (or in Classic) starts an interactive recording: a new `tui-<time>.rwr` file
 (0600, never overwritten) in the recordings directory, one frame per router read.
 Every frame is masked as `--redact` masks a recording: the router snapshot through
 the report redactor (IMEI, serial, MACs, SSIDs, client names and addresses, WAN and
@@ -231,7 +232,7 @@ one appendix per frame; the rest waits for the next frame and is marked written
 only once its frame is on disk, so a retry never writes a sample twice. A sample
 the page evicts before its turn is counted, and the stop message names samples
 still waiting. The header shows `REC`. A write error or the 64 MiB cap stops it
-with a message. `*` again stops it. A replay refuses `*`, and nothing records on
+with a message. `*` again stops it, from any Network page. A replay refuses `*`, and nothing records on
 its own.
 
 Back: [README](../README.md) · [all docs](README.md)

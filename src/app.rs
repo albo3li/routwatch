@@ -99,22 +99,7 @@ impl Tab {
     /// The keys that belong to this section, drawn in the status bar so every
     /// tab says what it accepts without a help overlay.
     pub fn hints(&self) -> &'static str {
-        match self {
-            Tab::Dashboard => {
-                "j/k · enter open · s sort · f filter · v view · r refresh · P pause · e report"
-            }
-            Tab::Bands => {
-                "space tick · s save · a apply · u undo · j/k · n preset · x del · m mode · o nr · d details · e report"
-            }
-            Tab::Traffic => "d edit DNS · D auto DNS · b reset budget · e report",
-            Tab::Network => "p ping host · T speed test · c Classic · e report",
-            Tab::Clients => "j/k · / search · f filter · s sort · c copy mac · e report",
-            Tab::Sms => "j/k · Enter open · space mark · a all · d delete · m read · n page · R inbox",
-            Tab::Device => "x dump json · b restart · W renew · R extras · f/F wifi",
-            Tab::Dns => "m measure · x stop · n test name · j/k choose · Enter apply · d type · D auto · e report",
-            Tab::Signal => "v view · d details · e report",
-            Tab::Align => "h scale · d details · r refresh · P pause",
-        }
+        crate::keys::tab_hints(*self)
     }
 
     /// The keys the read-only radio details accept, drawn in place of the
@@ -161,6 +146,17 @@ impl Tab {
             t.title().eq_ignore_ascii_case(s) || t.title().to_lowercase() == s.to_ascii_lowercase()
         })
     }
+}
+
+/// The sections of the help screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HelpPart {
+    /// What the page in view answers and its keys.
+    Page,
+    /// What each figure and state means, with its value now.
+    Metrics,
+    /// Every key, grouped by where it answers.
+    Keys,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -658,17 +654,31 @@ impl SortKey {
     }
 }
 
+/// The hosts `App::ping_hosts` keeps.
+pub const PING_HOSTS: usize = 4;
+
+/// A one-line text prompt. A kind no key opens stays, because the published
+/// crate exposes this enum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputKind {
+    /// A probe host typed alone. No key opens it: the run form on `u` asks
+    /// for the host with its protocol and mode.
     Target,
+    /// No key opens it: `p` opens the ping form.
     PingHost,
     Dns,
-    /// The name the DNS measurement asks for.
+    /// The name the DNS measurement asks for. No key opens it: `n` opens the
+    /// DNS form.
     DnsTestName,
     /// Type the word that unlocks the restart. Never a keystroke.
     RestartConfirm,
     /// Narrow the Clients list by name, IP or MAC.
     ClientSearch,
+    /// Search the open help. The text lives in the field alone: it closes
+    /// with the field and is never logged.
+    HelpSearch,
+    /// Search the open list; Enter keeps it while the list is open.
+    ListSearch,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -881,12 +891,32 @@ pub struct App {
     /// The largest first line the last frame could show, recorded by the
     /// renderer so the scroll keys stop at the end of the text.
     pub radio_details_max: std::cell::Cell<u16>,
-    /// First visible line of the grouped help, counted in lines of
-    /// `ui::help::rows()` where a heading is one line.
+    /// The selected row of the help section on screen, counted with each
+    /// heading as one row (for All keys, a row of `ui::help::rows()`). It only
+    /// rests on a row the selection can take.
     pub help_off: u16,
-    /// Content lines the help panel could show. The renderer measures it and
-    /// records it here, so the scroll keys clamp against the real capacity.
+    /// Selectable rows the last help frame showed: what PgUp and PgDn move.
+    /// The renderer measures it and records it here.
     pub help_cap: std::cell::Cell<u16>,
+    /// The help section on screen.
+    pub help_part: HelpPart,
+    /// Where the last help frame started: a line in one column, a column in
+    /// two. `ui::help::TOP_OF_SECTION` asks the next frame to start at the
+    /// selected row's heading.
+    pub help_top: std::cell::Cell<u16>,
+    /// Metrics: lines of the selected explanation scrolled past. The move keys
+    /// read on through an explanation before the selection moves.
+    pub help_detail: u16,
+    /// Lines of the selected explanation below the last frame's window, as
+    /// the renderer measured them; 0 until a frame is drawn.
+    pub help_detail_left: std::cell::Cell<u16>,
+    /// Explanation lines the last frame's window held: what PgUp and PgDn
+    /// read on by.
+    pub help_detail_page: std::cell::Cell<u16>,
+    /// The selected result of a help search.
+    pub help_hit: u16,
+    /// The section and row a help search began on, for Esc to return to.
+    pub help_back: Option<(HelpPart, u16)>,
     pub client_sel: usize,
     pub error_log: VecDeque<String>,
     /// Incidents derived from the logs on disk. Read at start and on a slow
@@ -972,6 +1002,9 @@ pub struct App {
     pub dns: crate::network::dns::DnsSession,
     pub bars: crate::ui::kitty::SpacedBars,
     pub ping: Option<PingOutcome>,
+    /// The hosts pinged in this session, newest first, at most `PING_HOSTS`:
+    /// the ping form offers them. Never written to a file.
+    pub ping_hosts: Vec<String>,
     /// Owner of the TUI ping run.
     pub ping_runs: crate::network::RunLedger,
     pub client_sort: SortKey,
@@ -1015,6 +1048,32 @@ pub struct App {
     /// Index counted from the newest line, so appends never shift it.
     pub events_back: usize,
     pub settings_open: bool,
+    /// The selected line of the settings: a setting, or Save.
+    pub settings_sel: usize,
+    /// The `:` menu of the tab in view, while it is open.
+    pub menu: Option<crate::viewers::MenuState>,
+    /// The list the menu opened, while it is open.
+    pub list: Option<crate::viewers::ListState>,
+    /// The form on top, while it is open.
+    pub form: Option<crate::viewers::FormState>,
+    /// The choice window on top, while it is open.
+    pub choice: Option<crate::viewers::ChoiceState>,
+    /// The rows each panel drew on the last frame, for the menu.
+    pub panel_counts: crate::viewers::PanelCounts,
+    /// The first row of the open list in view, and the rows it shows: set
+    /// by the draw, read by the keys.
+    pub list_top: std::cell::Cell<usize>,
+    pub list_page: std::cell::Cell<usize>,
+    /// Entries ever added to `event_log`: an entry's number never changes,
+    /// so a list can hold on to it while newer ones arrive.
+    pub event_seq: u64,
+    /// The saved event log this session may read: set by the live screen
+    /// only, so a replay, a preview and a test never read this machine's.
+    pub events_file: Option<std::path::PathBuf>,
+    /// The merge preset `x` asked about: `y` deletes it, `n` or Esc keeps it.
+    pub preset_delete: Option<usize>,
+    /// A replay waits on this frame until space is pressed again.
+    pub replay_paused: bool,
     /// Where `w` writes the settings (set by the CLI, never guessed here).
     pub config_path: Option<std::path::PathBuf>,
     // --- speed test ---
@@ -1181,6 +1240,13 @@ impl App {
             radio_details_max: std::cell::Cell::new(0),
             help_off: 0,
             help_cap: std::cell::Cell::new(1),
+            help_part: HelpPart::Keys,
+            help_top: std::cell::Cell::new(0),
+            help_detail: 0,
+            help_detail_left: std::cell::Cell::new(0),
+            help_detail_page: std::cell::Cell::new(1),
+            help_hit: 0,
+            help_back: None,
             client_sel: 0,
             error_log: VecDeque::new(),
             incidents: Vec::new(),
@@ -1222,6 +1288,7 @@ impl App {
             bands_initialised: false,
             input: None,
             ping: None,
+            ping_hosts: Vec::new(),
             net: Default::default(),
             dns: Default::default(),
             bars: Default::default(),
@@ -1248,6 +1315,18 @@ impl App {
             events_paused: false,
             events_back: 0,
             settings_open: false,
+            settings_sel: 0,
+            menu: None,
+            list: None,
+            form: None,
+            choice: None,
+            panel_counts: Default::default(),
+            list_top: std::cell::Cell::new(0),
+            list_page: std::cell::Cell::new(1),
+            event_seq: 0,
+            events_file: None,
+            preset_delete: None,
+            replay_paused: false,
             config_path: None,
             speed_cfg: crate::config::Speedtest::default(),
             speed_running: false,
@@ -1525,6 +1604,7 @@ impl App {
             level,
             msg: msg.into(),
         });
+        self.event_seq += 1;
         while self.event_log.len() > 200 {
             self.event_log.pop_back();
         }
@@ -3196,39 +3276,9 @@ impl App {
     /// handler accepts, as the approved designs list them. Classic keeps the
     /// tab's own line.
     pub fn network_hints(&self) -> &'static str {
-        use crate::network::view::{NetworkPage as P, TopoView};
-        if self.net.classic {
-            return Tab::Network.hints();
-        }
         match self.net.page_kind() {
-            Some(P::Overview) => {
-                "←/→ sub-page · Enter start latency run · p ping host · T speed test · c classic"
-            }
-            Some(P::Latency) => {
-                "Enter start · x cancel · u host · o protocol · n target · j/k sample · End newest · w window · m mode · f full range"
-            }
-            Some(P::Speed) => "T speed test · Esc cancel · j/k saved test · </> inspect interval",
-            Some(P::Topology) => match self.net.topo.view {
-                // Each line names only keys `ui::topology::topo_key` accepts:
-                // a hinted key with no handler of its own falls through to the
-                // global reader, which answers with something else entirely.
-                TopoView::Map => {
-                    "←/→ sub-page · </> layer · ↑/↓ node · Enter inspector · Space expand · Backspace parent · b legend · z view"
-                }
-                TopoView::Host => {
-                    "←/→ sub-page · ↑/↓ interface · Enter exact counters · r re-read host · b legend · z view"
-                }
-                TopoView::Path => {
-                    "←/→ sub-page · </> segment · n destination · g tracepath · x cancel · b legend · z view"
-                }
-            },
-            Some(P::Correlation) => {
-                "↑/↓ j/k cursor · </> event · w window · m lanes · f filter · End newest"
-            }
-            Some(P::Diagnostics) => {
-                "n next target · Enter run selected · x cancel · a attempts · u add host · o protocol"
-            }
-            None => Tab::Network.hints(),
+            Some(page) if !self.net.classic => crate::keys::page_hints(page, self.net.topo.view),
+            _ => Tab::Network.hints(),
         }
     }
 
@@ -3688,6 +3738,46 @@ impl App {
             .map(|(m, _)| m.as_str())
     }
 
+    /// Enter on a list in the menu: the menu closes and the list opens.
+    pub fn open_list(&mut self, kind: crate::viewers::ListKind) {
+        self.menu = None;
+        let mut l = crate::viewers::ListState::new(kind);
+        // TARGETS opens on the stream the page reads.
+        if kind == crate::viewers::ListKind::ProbeTargets {
+            l.pin = self
+                .net
+                .key()
+                .map(|k| crate::viewers::RowKey::Id(crate::viewers::target_id(k)));
+        }
+        self.list = Some(l);
+        self.list_top.set(0);
+        crate::viewers::repin(self);
+    }
+
+    /// Open the form of `kind` over the screen, its fields filled from the
+    /// session; the menu and a list close, as one window is open at a time.
+    pub fn open_form(&mut self, kind: crate::viewers::FormKind) {
+        self.menu = None;
+        self.list = None;
+        self.form = Some(crate::viewers::new_form(self, kind));
+    }
+
+    /// Open the choice window of `kind` on the value in force.
+    pub fn open_choice(&mut self, kind: crate::viewers::ChoiceKind) {
+        self.menu = None;
+        self.list = None;
+        self.form = None;
+        let (_, sel) = crate::viewers::choice_values(self, kind);
+        self.choice = Some(crate::viewers::ChoiceState { kind, sel });
+    }
+
+    /// `:` on the screen: the menu of this tab's lists and commands, on its
+    /// first row.
+    pub fn open_menu(&mut self) {
+        let rows = crate::keys::menu_rows(self);
+        self.menu = Some(crate::viewers::MenuState { sel: 0, rows });
+    }
+
     pub fn open_input(&mut self, kind: InputKind) {
         let (label, value) = match kind {
             InputKind::Target => ("probe target", String::new()),
@@ -3715,6 +3805,14 @@ impl App {
             InputKind::DnsTestName => ("dns test name", self.dns.name.clone()),
             InputKind::RestartConfirm => ("type REBOOT to restart the router", String::new()),
             InputKind::ClientSearch => ("search name, IP or MAC", self.client_query.clone()),
+            InputKind::HelpSearch => ("search the help", String::new()),
+            InputKind::ListSearch => (
+                "search the list",
+                self.list
+                    .as_ref()
+                    .map(|l| l.query.clone())
+                    .unwrap_or_default(),
+            ),
         };
         self.input = Some(Input { kind, label, value });
     }
@@ -3746,14 +3844,22 @@ impl App {
         Ok(())
     }
 
+    /// Why no DNS measurement may start now, for `m` and the DNS form alike.
+    pub fn dns_refusal(&self) -> Option<&'static str> {
+        if self.net.preview || self.net.replay.is_some() {
+            Some("a preview or replay never measures DNS")
+        } else if self.speed_running || self.speed_confirm {
+            Some("a speed test is running: measure DNS after it")
+        } else {
+            None
+        }
+    }
+
     /// `m` on the DNS tab. Every refusal is a note, and nothing was sent then.
     pub fn begin_dns_measure(&mut self) {
-        let started = if self.net.preview || self.net.replay.is_some() {
-            Err("a preview or replay never measures DNS".to_string())
-        } else if self.speed_running || self.speed_confirm {
-            Err("a speed test is running: measure DNS after it".to_string())
-        } else {
-            self.dns.start()
+        let started = match self.dns_refusal() {
+            Some(why) => Err(why.to_string()),
+            None => self.dns.start(),
         };
         match started {
             Ok(()) => self.note("measuring DNS · x stops"),

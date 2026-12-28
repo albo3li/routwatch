@@ -20,8 +20,11 @@ mod contracts;
 pub mod error;
 pub mod events;
 pub mod headless;
+pub mod help_metrics;
+pub mod help_pages;
 pub mod history;
 pub mod incidents;
+pub mod keys;
 /// A fake firmware on a real socket, so the transport half has tests too.
 #[cfg(test)]
 mod mock_cpe;
@@ -47,6 +50,7 @@ mod test_env;
 pub mod theme;
 pub mod ui;
 pub mod usage;
+pub mod viewers;
 pub mod watch;
 pub mod worker;
 pub mod write;

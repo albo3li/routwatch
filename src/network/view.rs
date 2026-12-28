@@ -27,7 +27,7 @@ pub const PAGES: [&str; 6] = [
     "Correlation",
     "Diagnostics",
 ];
-const WINDOWS: [u64; 4] = [60, 300, 900, 3600];
+pub const WINDOWS: [u64; 4] = [60, 300, 900, 3600];
 
 /// The Network sub-pages, in the order of [`PAGES`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -263,6 +263,9 @@ pub enum TopoView {
 }
 
 impl TopoView {
+    /// Every view, in the order `z` steps through them.
+    pub const ALL: [TopoView; 3] = [TopoView::Map, TopoView::Host, TopoView::Path];
+
     pub fn label(self) -> &'static str {
         match self {
             TopoView::Map => "MAP",
@@ -686,8 +689,15 @@ impl NetworkView {
         Ok(())
     }
     fn select_host(&mut self, host: String, kind: ProbeKind) {
+        let key = Self::host_key(host, kind);
+        if let Some(i) = self.ensure(key) {
+            self.choose(i)
+        }
+    }
+    /// The key a typed host is stored under for `kind`: TCP probes port 443.
+    pub fn host_key(host: String, kind: ProbeKind) -> WindowKey {
         let tcp = kind == ProbeKind::Tcp;
-        let key = WindowKey {
+        WindowKey {
             target: ProbeTarget {
                 kind: if tcp {
                     TargetKind::TcpEndpoint
@@ -698,9 +708,50 @@ impl NetworkView {
                 port: tcp.then_some(443),
             },
             kind,
-        };
-        if let Some(i) = self.ensure(key) {
-            self.choose(i)
+        }
+    }
+    /// The stream storing `host` with `kind` removes, if any. An error says
+    /// no stream can make room.
+    pub fn replaced_by(&self, host: &str, kind: ProbeKind) -> Result<Option<WindowKey>, String> {
+        let key = Self::host_key(host.to_owned(), kind);
+        let keys: Vec<&WindowKey> = (0..self.store.len())
+            .filter_map(|i| self.store.key(i))
+            .collect();
+        let removed = MeasureStore::makes_room(&keys, &key, &self.engine.keys(), self.index)
+            .ok_or("every stored target is running or selected; cancel a run with x first")?;
+        Ok(removed.and_then(|i| keys.get(i).map(|k| (*k).clone())))
+    }
+    /// Store `host` with `kind` and select it: the run form knows both, so
+    /// only the stream asked for is stored.
+    pub fn target_as(&mut self, host: &str, kind: ProbeKind) -> Result<(), String> {
+        validate_target(host)?;
+        let key = Self::host_key(host.to_owned(), kind);
+        let i = self
+            .ensure(key)
+            .ok_or("every stored target is running or selected; cancel a run with x first")?;
+        self.choose(i);
+        Ok(())
+    }
+    /// Why starting `key` in `mode` would be refused now; `None` when it
+    /// runs already or would start. [`start`](Self::start) applies the same
+    /// checks, so a caller can refuse before it changes anything.
+    pub fn start_refusal(&self, key: &WindowKey, mode: MeasureMode) -> Option<String> {
+        if self.preview || self.replay.is_some() {
+            return Some("a preview or a replay never starts a measurement".into());
+        }
+        if self.engine.running(key).is_some() {
+            return None;
+        }
+        self.engine.refusal(&self.probes, mode)
+    }
+    /// Select the stored stream `key`; false when it is not stored.
+    pub fn select_key(&mut self, key: &WindowKey) -> bool {
+        match (0..self.store.len()).find(|&i| self.store.key(i) == Some(key)) {
+            Some(i) => {
+                self.choose(i);
+                true
+            }
+            None => false,
         }
     }
     pub fn cycle(&mut self, protocol: bool) {
@@ -916,6 +967,14 @@ impl NetworkView {
     }
     pub fn used(&self) -> usize {
         self.probes.in_use()
+    }
+    /// Draws the permits of a pool no other page shares. The binary's test
+    /// crate links this library built without `cfg(test)`, so every session it
+    /// builds otherwise counts the probes of every other session running
+    /// beside it, and a probe of one refuses the speed test of another.
+    #[doc(hidden)]
+    pub fn isolate_probes(&mut self) {
+        self.probes = ProbeSupervisor::new(PROBE_SLOTS);
     }
     /// Running periodic and continuous jobs.
     pub fn monitoring(&self) -> usize {

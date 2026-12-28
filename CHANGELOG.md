@@ -4,6 +4,172 @@ Newest first. Each section lists what changed, in the words the release uses.
 There is no 0.10.1: the number was skipped, so no tag, no release and no section
 carries it.
 
+## Unreleased
+
+**Contextual help: the keys come from one table, and `?` opens a help screen that answers for the
+page in view, explains every figure and searches itself**
+
+### Added
+
+- **The help is a screen under the tab bar**: the header, the tabs and the status row stay, and the
+  body holds three sections that `←` and `→` step through. **This page** (full view, live session)
+  says what the page answers, the steps of its main task, what an odd reading means, its keys
+  and the numbers it shows. **Metrics** lists the radio, network and DNS figures and the states a
+  page can show, and says for the selected one what it measures, its unit, how to read it, what
+  a missing value means and where it shows, with its value now; a radio figure carries its class
+  and a ruler. **All keys** lists every key by where it answers.
+- **The limits in Metrics are read from the code**: the radio bands, the replies P95 and P99 need,
+  and the DNS judgement limits. A changed limit changes the text. The radio bands are display
+  bands of this tool, not a 3GPP rule, and the DNS limits are provisional; the help says both.
+- **`Enter` on a number or a sign of This page opens its entry in Metrics.**
+- **This page lists the Network pages on Classic and every Network page**: NETWORK PAGES names
+  each page with a line on what it shows and marks the one in view; `Enter` on another opens it
+  with the help still open on its This page. Nothing is measured or sent.
+- **`/` searches the open help**: keys, Metrics entries, states, steps and signs, any case, each
+  result named by its section. `↑`/`↓` move the result, `Enter` opens it, `Esc` returns to the row
+  the search began on. Every letter goes to the field, `q` and digits included; the text is
+  never kept.
+- **`:` opens the menu of the section's commands** (full view, live and in a replay), built from
+  the key table: each row names its key and what it does, and `asks first` marks a command that
+  reviews or asks before anything is sent or deleted. `Enter`, or the command's own key, closes
+  the menu and presses that key, through the same confirmations as a direct press. The menu
+  keeps the rows it opened with until it closes. From 80 columns the status row names `: menu`
+  before `q quit` on every tab, live and in a replay; `i events` gives way first, then the
+  section's keys from the last. A message the row cannot hold whole takes the place of `: menu`
+  while it shows.
+- **The menu opens the whole of a panel that shows a part**: every day the usage ledger keeps
+  (a month a page, newest first, with the month's total and its days read in full; a month the
+  ledger starts inside says `from MM-DD` beside its name), this session's events or the saved
+  event log (read when chosen, never written; a log that cannot be read says why, even under a
+  filter or a search, and damaged rows are counted; `f` filters by level or kind, `/` searches, `Enter` shows a whole message,
+  which scrolls), and every known device that is not
+  connected (`/` searches, `c` copies the MAC). A panel that hides rows says how many in its
+  title, `34 of 118 · : opens`. A list asks nothing of the router.
+- **Forms review several fields before a button acts**: `↑`/`↓` move between the fields and the
+  buttons, `←`/`→` change a choice or move the cursor, `Enter` presses the selected button (the
+  first from a field), `Esc` closes with nothing used. A text field takes every letter, `q` and
+  digits included, and the first letter typed in a field the form opened filled replaces its
+  text, unless a key moved the cursor in it first. On a list of choices a letter or a digit
+  starts a new entry on its typed line; `↑`/`↓` walk the list. A refusal is
+  written under its field and the form stays open with the text kept.
+- **`u` on Latency opens the run form**: Host, Protocol (ICMP or
+  TCP 443) and Mode, filled from the target and mode in view, with a line on what the mode does,
+  and Start, Select only and Cancel. Start takes the same path as the keys did (the host, `o`,
+  `m`, then `Enter`). When the session already stores all the targets it keeps, the form
+  names the target a new host replaces before anything changes.
+- **TARGETS in the `:` menu of Latency, Correlation and Diagnostics** lists every stored target
+  with its protocol and the median of its last run (`not measured` before one); `Enter` selects
+  and starts, `space` only selects, a replay only selects, and `+ new host` opens the run form.
+
+- **A choice window for the time window and the run mode**: `Enter` on `w` (Latency,
+  Correlation, Diagnostics) or on Latency's `m` in the `:` menu lists every value, the one in
+  force in brackets, with a line on what the selected one does. `Enter` uses it, `Esc` keeps the
+  value in force. The letters `w` and `m` still step the value at once, in the menu and outside
+  it. It works in a replay.
+- **`n` on DNS opens the test name form**, as `Enter` on `measure DNS` or `set the test name` in
+  the `:` menu does: `example.com`, the names measured or set in this session (newest first,
+  four at most, kept for the session only) and a line to type another. `Measure` checks the name
+  and measures with it, `Set name only` keeps it; a refusal (a preview, a speed test, a run in
+  progress, a name that is not one) shows in the form and changes nothing. The form says the run
+  sends at most 32 queries and writes nothing to the router. `m` still measures at once.
+- **`p` opens the ping form**: `1.1.1.1` (the default), the hosts pinged in this session (four at
+  most, kept for the session only; the form opens on the last one) and a line to type another, then `Ping`. The command, the
+  check of the host and where the result shows are as they were; a refused host stays in the
+  form under its line.
+- **The settings are a window like the others** (`,` or `S`): Theme, View, Graph (read from the
+  config file only), Refresh, Budget and Report, then Save. `↑`/`↓` move, `←`/`→` change the
+  selected setting as its own key does, and `Enter` on Theme lists every theme to choose from.
+  Every key they had keeps its effect, a change applies at once to this session, and only
+  `Save` or `w` writes the file. Nothing on the router changes here.
+- **A search is typed where its result is**: `/` in EVENTS, KNOWN and TARGETS on the list's head
+  line, in the help on its heading, and on Clients on the DEVICES line. No other row moves, and
+  the bar at the bottom keeps its line. A list names `Enter` and `Esc` on its own key line; on
+  Clients they follow the field.
+- **More choice windows from the `:` menu**: the client order and filter on Dashboard and
+  Clients, the lane in focus and the event filter on Correlation, the Topology view, PATH's
+  destination when more than one target of its protocol is stored, and on Bands the network
+  mode, the NR option and the saved presets. Each lists every value its letter steps through,
+  the one in force selected, with a line on what the selected one does; choosing presses the
+  letter until it is reached, so the letter keeps its effect. With no preset loaded the presets
+  window brackets none. On Bands this changes the draft
+  only: `a` and its review stay the only way to send. The menu names the value in force of
+  those rows and of Topology's legend, Align's strip scale, the SMS page and the marked count.
+- **More whole lists in the `:` menu**: Traffic's GAPS, every saved speed test (SPEED, where
+  `Enter` selects the test on the page), Diagnostics' ACTIVITY, Clients' ACTIVITY of this run,
+  and the session's events on Device. Newest first, with the list window's movement and `/`;
+  a rate a test never measured reads `-`, never 0, and a run that stopped early says partial.
+  An empty list says what its panel says. The radio details window (`d`) already holds every
+  radio event, cell seen and band write, and its menu row says so.
+- **The DNS pair the router hands out is a form**: `d` on DNS, or `Enter` on the Custom row,
+  opens Primary and Secondary, filled from the router, with Review and Cancel; a pair pasted
+  into Primary fills both, split by a comma or a space. Review checks the pair (two IPv4
+  addresses) and opens `set dns?`; only `y` with `--allow-write` writes, and the write is read
+  back as before.
+- **The restart word is a form**: `b` on Device opens a field that is empty every time, with
+  Restart and Cancel. Only `REBOOT`, typed exactly, with `--allow-write` sends the restart;
+  otherwise the form says why. No key opens a field on the bottom row any more.
+
+### Changed
+
+- **Only `y` sends a router write**: in the review of a band, DNS, renew or Wi-Fi write (the
+  revert and the re-apply included) `Enter` does nothing and the review stays open, so a held
+  or repeated `Enter` cannot write. The speed test and the budget reset still start on `Enter`.
+- **A key acts on the page whose menu lists it**: `T` and `p` on Speed & Quality, `c` and `*` on
+  Network Overview, `Enter`, `n`, `o` and `u` on Latency, and the DNS writes (`d`, `z`, `D`) on the
+  DNS tab; Classic keeps `T`, `p`, `c` and `*`. Pressed where it used to act, such a key only names
+  its page (`ping: Network · Speed & Quality`). `Esc` still stops a speed test from anywhere and
+  `*` a recording from every Network page. The menu's title names the page.
+- **The full view's status row carries the section's commands**, then `: menu`, `q quit` and
+  `? help`. The program's own keys (`e`, `v`, `l`, `r`, `P`, `t`, `,` and `i`) still answer
+  everywhere and are listed in `?`; outside the full view the row names them as before.
+- **Speed & Quality keeps the last ping**: `PING · this host` (from 100x28; a line in the legend's
+  place below that) names the host, replies of sent, the loss and the mean, `running` while it
+  runs, or why it failed, until the next `p`. It never takes the place of a figure the
+  measurement panel shows. A host too long for its line is shortened with `…` and the figures
+  after it stay whole.
+- **The band review names what it sends**: `apply bands?` and PROPOSED CONFIGURATION name the
+  mode as the Bands panel does (`Auto`, `4G only`, `5G NR`) and, with 5G NR, the NR option it
+  carries (`2 (sa+nsa)`); it was `mode 08` with no option. Three or more consecutive bands read
+  as a range (`B1-B63`), and a short terminal gives up the clients, the signal and the blank
+  lines first, never the bands that are sent, the warning or the `y` line.
+- **A narrow status row keeps a note and the section's first command whole**: the refresh
+  interval gives way first, then the router address. Inside the Network tab a moved key names
+  the page alone (`speed test: Speed & Quality`).
+- **Windows take their size from the terminal**: a list takes 85% of the screen under the tab
+  bar (at least 100 by 32, and LEDGER a whole month), the menu and the forms 60% of its width (at
+  least 90 columns). A screen too small for that gives the window the whole area.
+- **The `:` menu shows each command's value** (the time window, the mode, the lane, the sort,
+  the filter, the DNS test name) in place of `run`, and explains the selected row from the help
+  text, with `asks first` where the command asks before it sends. A window 90 columns wide or
+  more puts the explanation beside the rows, behind a line and under the command's name, and a
+  list row then keeps only its name and count; a narrower one puts it in two lines under them.
+  A value too long for its row is cut there and read whole in the explanation. The menu and
+  the forms keep their size while a count grows or an error shows, and a form keeps only the
+  rows its longest refusal needs at that width. An hour reads `1 h` in these windows.
+- **`u`, a host and `Enter` start the run** on Latency; the host
+  used to be selected first and started by a second `Enter`.
+- **Only the window on top takes a key**: a text field, a write in flight, a confirmation, a
+  settled write result, the settings, the help, the event feed, the radio details, then the
+  screen. Keys behind the help, the feed and the radio details no longer reach the tab (preset
+  delete, dump, restart prompt, DNS writes, pause).
+- **Outside the full view a tab key says "this key needs the full view: V"** instead of acting on
+  a tab that is not drawn.
+- **`Esc` closes the window on top before it stops a speed test**, and in a replay before it ends
+  the replay. With the help open in a replay, `j`/`k` and the page keys scroll it.
+- **The settings close on `,`, `S` and `Esc`**, and `q` quits from them. `Ctrl+C` quits from every
+  window, a text field and a confirmation included, and is never typed into a field.
+- **`j`/`k` move only a list the screen draws**: the sample cursor (`j`/`k`, `End`) on Latency and
+  Correlation, `n` on Latency; `PgUp`/`PgDn` scroll the SMS reader on
+  SMS only.
+- **`x` on Bands asks before a merge preset is deleted**, naming it.
+- **`z` is the DNS reset on the status bar** (`D` still works). Where the router hides its DNS
+  setting, `d`, `z` and `D` say so and leave the bar.
+- **`*` and `x` in a replay say why they do nothing.**
+- **The status bar leads with the most specific keys**: a page's own, then its tab's, then the
+  global ones. With the help open it starts with the way out and the sections.
+- **The status bar, the help and `docs/keys.md` are built from one key table**, and tests hold every
+  key the bar or the help names to the handler that answers it.
+
 ## 0.15.0
 
 **DNS Intelligence: the DNS tab and `dns --measure` tell a slow resolver from a slow network,

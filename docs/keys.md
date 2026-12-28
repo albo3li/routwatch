@@ -2,168 +2,469 @@
 
 This file answers: what does each key do, and where does it work?
 
-Letters are matched case-free (`v` and `V` are the same key) except where the
-table names `Shift`. Every section prints the keys that work there in the status
-bar, and `?` opens the same list inside the tool; this file is the long form.
-The list is kept by hand. The tests that read it
-(`the_help_lists_the_speed_key`, `the_renew_row_is_in_the_help_and_the_device_hint`
-and the grouping tests named in `src/ui/help.rs`) check single rows and the
-grouping, and the retired-key test in `src/main.rs` forbids the rows of a key the
-handler no longer answers to, so a key added without a row here fails nothing.
+Letters are matched case-free (`v` and `V` are the same key) except where a
+row names the capital (`P`, `T`, `W`, `F`, `S`, `R`, `D`): there the capital
+is its own key. Every section prints the keys that work there in the status
+bar, and `?` opens the help inside the tool: in the full view on what the page
+in view answers and its keys, with what each figure means and this list a `→` or
+two away, and `/` searches all of it.
 
-## Getting around
+Only the window on top takes a key: a text field, then a write in flight, a
+confirmation, a write result, the settings, the `:` menu, a list it opened,
+the help, the event feed and the radio details, and the screen itself last. Outside the full view
+only the keys of the "any view" rows answer; a section key says `this key
+needs the full view: V`.
 
-| Key | Where | Action |
-|---|---|---|
-| `0`–`9` / `Tab` / `Shift+Tab` | everywhere | jump to a section (the tenth answers to `0`, the Align tab) · next · previous (from any view) |
-| `j` `k` / `↑` `↓` | everywhere | move the selection: messages on SMS, bands on Bands, presets on DNS, the client row on the dashboard, clients elsewhere |
-| `v` / `V` | everywhere | cycle view: full → gauges → lite → dense |
-| `l` / `L` | everywhere | toggle lite, returning to the view you came from |
-| `r` | everywhere | refresh now (`Shift+r` reads the extras on SMS/Device) |
-| `[` / `]` | everywhere | refresh period ∓0.5 s, applied at once |
-| `p` | everywhere except SMS | ping a host from this machine, not through the router |
-| `P` | everywhere | pause / resume polling (capital P, from any section) |
-| `q` / `Ctrl+C` | everywhere | quit; during a write both are refused, and `Ctrl+C` says "a write is in progress; wait for it to settle" |
+`:` in the full view opens the menu of the section's commands, taken from the
+same table: each row names its key, what it does, and `asks first` when a
+review, a typed word or `y` comes before anything is sent or deleted. `Enter`
+on a row, or the row's own key, closes the menu and presses that key, so a
+command chosen there passes the same confirmations as one pressed directly.
+The menu keeps the rows it opened with until it closes. From 80 columns the
+status row names `: menu` before `q quit` on every tab, unless a message the
+row cannot hold whole is on it.
 
-## Overlays
+The menu also opens the whole of a panel that shows a part: every day of the
+LEDGER on Traffic (a month a page, newest first, with the month's total, and
+`from MM-DD` on a month the ledger starts inside), the EVENTS / ERRORS of this
+session or of the saved log on Dashboard (the file is read when it is chosen
+and never written; a replay and a preview do not read it, and a log that
+cannot be read says why, before any filter or search), and every KNOWN, NOT
+CONNECTED device on Clients, each row reachable even when the router repeats
+one. It lists GAPS on Traffic, every saved speed test (SPEED, where `Enter`
+selects the test on the page), ACTIVITY on Diagnostics, ACTIVITY · this run on
+Clients and the session's events on Device too, newest first.
+The selection stays on its row when rows arrive or leave around it. A panel that hides rows
+says so in its title, `34 of 118 · : opens`. A list asks nothing of the
+router.
 
-| Key | Where | Action |
-|---|---|---|
-| `S` or `,` | everywhere; on Bands only `,` | settings: theme, view, refresh, budget and report identity (the graph style is shown there and set in the config); `w` saves, `Esc` closes |
-| `-` / `+` | settings | traffic budget in 10 GiB steps |
-| `t` `v` `[` `]` | settings | theme · view · refresh period, the same keys as outside; `Esc` or `S` closes |
-| `i` | settings | report identity: `redacted` (the default) or `full`, what the next `e` report carries |
-| `?` | everywhere | this help, grouped by section; a long description wraps onto the next line, and `j` `k` or `PageUp` / `PageDown` scroll it when the list is taller than the screen |
-| `i` | everywhere | event feed: `j`/`k` read back, `Enter` opens the selected entry in full, `space` pauses, `Esc` or `i` closes (the detail box first, then the feed) |
-| `d` | Align, Signal, Bands (full view) | radio details, read only, offered only when no prompt, review or staged SMS plan is open: the panels the tab leaves out at this size, the statistics of every window, this session's radio events, the samples by quality and where each field comes from; `j` `k` scroll, `d` or `Esc` closes. On Traffic, DNS and SMS `d` keeps its own meaning |
-| `Esc` | everywhere | close whatever is open: help, settings, event feed, band confirm, open message |
+A command with three values or more opens a choice window from its menu row:
+every value its key steps through, the one in force selected, and a line on
+the selected one. Choosing presses the key until that value, so the key keeps
+its effect, and on Bands it changes the draft only. The DNS pair (`d` on DNS)
+and the restart word (`b` on Device) are typed in forms; no key opens a field
+on the bottom row.
 
-While the radio details are open they own every key but `q`, so nothing typed there reaches
-the router (`Tab` and the digits still change section, which closes the overlay). While the event feed is open it owns `j` `k` `space` `Enter` `Esc`, and while the help is
-open it owns `j` `k` `PageUp` `PageDown`, so those keys stop moving the list
-underneath until you close it. `?` opens the help on the keys of the section in view,
-in the same order as the tab bar (Signal adds no section keys: `v`, `d` and `e` in its hint
-are the global view, details and report keys, so `?` opens on the global keys); a section near the end opens with the rows above it filling the window,
-and the first `k` moves from there. A section heading in
-the help is drawn as a filled band rather than coloured text, because a terminal
-theme can give the heading colour and the key colour the same value. On Clients and
-on the dashboard's client table `s` sorts, so `Shift+S` (or `,`) is the way into settings
-there. On Bands `s` and `Shift+S` both save the ticked merge, so `,` is the way in.
+The tables below are generated from the key table in `src/keys.rs`, and the
+test `docs_keys_md_is_the_table` fails when they differ, printing the block
+to paste here.
 
-## Section keys
+<!-- keys:begin -->
 
-| Key | Where | Action |
-|---|---|---|
-| `h` | Align | strip scale: the window's own two reads, or the whole SINR range |
-| `space` | Bands | tick a band (in the event feed, the same key pauses) |
-| `a` then `y` | Bands | apply the ticked merge · `y` confirms, `n` or `Esc` cancels |
-| `u` then `y` | Bands | put the mask the last apply replaced back in the tick list and open a review of the revert; `y` writes it back, `n` or `Esc` sends nothing and keeps the undo point (says so when there is nothing to undo) |
-| `n` `s` `x` | Bands | next merge preset · save the ticked merge · delete it |
-| `m` `o` | Bands | network mode · NR option |
-| `j` `k` | SMS | move the cursor over the inbox rows; it wraps at both ends |
-| `Enter` / `o` | SMS | open the message under the cursor in the reader below; `Esc` closes it, and opening never marks it read |
-| `PageDown` / `PageUp` | SMS | scroll the open message by eight lines |
-| `space` | SMS | mark or unmark the row under the cursor |
-| `a` | SMS | mark every row on the page; pressing it again clears them |
-| `n` / `p` | SMS | next / previous page of twenty; the title shows `21-40 of 45` |
-| `d` then `y` | SMS | delete the marked rows (or the one under the cursor); `y` confirms, `n` or `Esc` cancels |
-| `m` then `y` | SMS | mark the open message read on the device; this key only, never the open itself |
-| `d` `z` | Traffic / DNS | type DNS servers · back to DHCP (`Shift+d` also resets) |
-| `b` | Traffic | reset the budget baseline (asks first; the day table and the router counters stay) |
-| `m` `x` | DNS | time the DNS server of this host (about 30 queries, sent only by this key) · stop the run and keep the last result; leaving the tab does not stop it, and it never overlaps a speed test |
-| `n` | DNS | type the domain name the measurement asks for, for this session |
-| `j` `k` `Enter` / `a` | DNS | choose a preset · apply it (then `y`); a router that hides its DNS setting has no preset list: the status line leaves these keys out, and pressing one says so |
-| `t` | everywhere | next colour theme (nine: eight palettes plus `auto`, which follows your desktop) |
-| `T` | Network | speed test through this host (asks first; spends data, and the run is saved locally) |
-| `s` `c` | Clients | sort by name/ip/band/time · copy the MAC (Wi-Fi and LAN rows alike) |
-| `/` `f` `Esc` | Clients | search name, IP or MAC (case-insensitive substring, no Unicode normalisation) · show all, Wi-Fi, LAN, 5G or 2.4G rows · clear the search and the filter |
-| `j` `k` `Enter` | Dashboard | move the row under the cursor in the clients table · open that client in the Clients section |
-| `s` `f` | Dashboard | sort the same table (the order is named in the notice) · narrow it to 5G, 2.4G or all |
-| `e` | SMS / Device | read the extras: inbox, SIM, data switch |
-| `e` | every other section | write a Markdown report to `~/.local/share/routwatch/reports/` |
-| `x` `b` | Device | dump every endpoint to JSON · restart the router (type `REBOOT`) |
-| `Shift+W` | Device | renew the WAN address: the confirm names the address now, then `y`; the connection drops for a few seconds and the ISP may keep the lease |
-| `f` `Shift+F` | Device | switch the first / second Wi-Fi radio on or off, then `y`; the radio list is read back to verify (`press R` first if the radios were not read) |
-| `i` | settings overlay | switch the report between `redacted` (default) and `full` |
-
-The event feed is a window over the session log (up to 200 lines, newest at the
-top) and its selection is counted from the newest, so a line arriving while you
-read cannot slide the text out from under you; moving pauses the feed, because
-following would undo your scroll on the next poll. A message wider than the box
-wraps there instead of ending at the border, and `Enter` opens the selected entry
-in a box of its own that prints the level, the age and the whole text. The header names the session
-state (`● live`, `● recovering #3 8s`, `● disconnected`), `paused`, the age of
-the last sample (`stale 45s`) and, while a scan runs, the endpoint being read
-(`✓ plmn 3/10`); on a narrow terminal the state is the last thing dropped.
-
-The write keys (`a` and `u` on Bands, `d`, `z`, `Shift+d`, `Enter` and `a` on Traffic/DNS,
-`b`, `Shift+W`, `f` and `Shift+F` on Device, `d` and `m` on SMS) are the only ones that change
-the router; `b` on Traffic only moves the local budget baseline, which is why it asks for a `y`
-but dials nothing. All of them stay off unless the TUI is started with `--allow-write`;
-without it nothing is sent. `f`, `Shift+F` and `Shift+W` on Device and `d` and `m` on SMS answer
-`writes are off: start with --allow-write` at the key, and `u` on Bands gives the tick list back
-with the same words. The others still open their prompt, so the review can be read, and the `y`
-(or the typed confirmation for `b` on Device) closes it with that answer. The
-router thread holds the same rule on its own, so a write command that reaches it from a
-session without the flag is refused there too. The three
-rules that guard them are in the README's Safety list; what can go wrong during a
-write is in [limits.md](limits.md).
-
-## Network
-
-The Network section (`4`) opens on its sub-pages, and its keys answer in the full view. What
-each page shows and how a probe runs is in [network.md](network.md).
+### GLOBAL KEYS
 
 | Key | Where | Action |
 |---|---|---|
-| `Left` `Right` | Network | previous / next sub-page: Overview, Latency, Speed & Quality, Topology, Correlation, Diagnostics (leaves Classic) |
-| `c` | Network | toggle Classic, the single-page layout |
-| `Enter` | Overview, Latency, Correlation, Diagnostics | start a probe run on the selected target (not during a speed test, not in a replay; a preview says it never measures) |
-| `x` | Network | cancel the running probe runs; with nothing running, Latency and Diagnostics say so |
-| `z` | Network Topology | switch MAP, HOST and PATH |
-| `Up` `Down` / `k` `j` | Network Topology | select a node (MAP) or an interface (HOST) |
-| `<` `>` | Network Topology MAP | select the nearest node in the previous / next layer |
-| `Enter` | Network Topology MAP · HOST | open or close the inspector of the selected node · the exact byte counters of the selected interface |
-| `Space` | Network Topology MAP | open or close a group (in a replay Space still pauses) |
-| `Backspace` | Network Topology MAP | select the parent node |
+| `q` | every window; replay too | quit (logs out); a letter in a text field, refused while a write is in flight |
+| `Ctrl+C` | every window; replay too | quit from any window, a text field too; during a write it says why it waits |
+| `0..9 / Tab` | any view; replay too | jump to a section (0 is the tenth); Tab and Shift+Tab step; leaves gauges, lite and dense |
+| `?` | any view; replay too | open this help on the page in view; All keys lists every key |
+| `:` | any tab, full view; replay too | open the menu of this tab's commands; Enter or a command's key runs it |
+| `i` | any view | open the event feed: the session log, newest first |
+| `e` | any view | write a Markdown report of the last sample (SMS and Device keep e for their extras) |
+| `v` | any view | cycle the view: full, gauges, lite, dense |
+| `l` | any view | toggle lite and return to the view you came from |
+| `r` | any view | read the router now |
+| `P` | any view | pause or resume polling |
+| `t` | any view | next colour theme |
+| `[ / ]` | any view | refresh period in 0.5 s steps |
+| `, S s` | any view | open the settings; S and s too where the section has no use for them |
+| `Esc` | any view | stop the running speed test when no window is open |
+
+### DASHBOARD (Tab 1)
+
+| Key | Where | Action |
+|---|---|---|
+| `j k / ↑ ↓` | Dashboard | move the row under the cursor in the clients table |
+| `Enter` | Dashboard | open that client in the Clients section |
+| `s` | Dashboard | sort the clients table; the order is named in the notice |
+| `f` | Dashboard | narrow the clients table to 5G, 2.4G or all |
+
+### BANDS (Tab 2)
+
+| Key | Where | Action |
+|---|---|---|
+| `space` | Bands | tick or untick the band under the cursor |
+| `s` | Bands | save the ticked bands as a merge preset |
+| `a` | Bands | review the ticked merge as a write; y sends it, n or Esc cancels |
+| `u` | Bands | review the mask the last apply replaced; y writes it back |
+| `j k / ↑ ↓` | Bands | move the cursor over the band list |
+| `n` | Bands | load the next merge preset into the ticks |
+| `x` | Bands | delete the selected merge preset; it asks with the name first, y deletes |
+| `m` | Bands | cycle the network mode of the next apply |
+| `o` | Bands | cycle the NR option of the next apply |
+| `d` | Bands, Signal, Align; replay too | open the radio details, read only: every radio event, cell seen and band write it keeps |
+
+### TRAFFIC (Tab 3)
+
+| Key | Where | Action |
+|---|---|---|
+| `b` | Traffic | reset the budget baseline (asks first; the router counters stay) |
+
+### NETWORK (Tab 4)
+
+| Key | Where | Action |
+|---|---|---|
+| `T` | Network | in Classic: speed test through this host; it asks first and spends data |
+| `p` | Network | in Classic: ping a host from this machine, chosen in a form |
+| `← →` | Network; replay too | previous or next sub-page; leaves Classic |
+| `c` | Network; replay too | leave Classic for the pages |
+| `*` | Network | in Classic: start or stop an interactive recording; a preview or replay says it cannot |
+
+### NETWORK · OVERVIEW
+
+| Key | Where | Action |
+|---|---|---|
+| `Enter` | Network Overview | start the selected latency run |
+| `c` | Network Overview; replay too | Classic: every page on one screen; c there leaves it |
+| `*` | Network Overview | start or stop an interactive recording; a preview or replay says it cannot |
+
+### NETWORK · LATENCY
+
+| Key | Where | Action |
+|---|---|---|
+| `Enter` | Network Latency | start a probe run on the selected target |
+| `x` | Network Latency, Diagnostics | cancel the running probe runs; says so when none runs |
+| `j k / ↑ ↓` | Network Latency, Correlation; replay too | move the cursor one sample; the chart pins there |
+| `End` | Network Latency, Correlation; replay too | back to the newest sample |
+| `w` | Network Latency, Correlation, Diagnostics; replay too | next time window: 60 s, 5 min, 15 min, 1 h |
+| `n` | Network Latency; replay too | next target with the same protocol |
+| `o` | Network Latency; replay too | switch the target between ICMP and TCP port 443 |
+| `u` | Network Latency | a form for a new run: the host, ICMP or TCP 443 and the mode; Enter starts it |
+| `m` | Network Latency; replay too | mode of the next Enter: manual, periodic, continuous |
+| `f` | Network Latency; replay too | scale to the largest reply instead of the robust range |
+
+### NETWORK · SPEED
+
+| Key | Where | Action |
+|---|---|---|
+| `T` | Network Speed | speed test through this host; it asks first and spends data |
+| `p` | Network Speed | ping a host from this machine, not through the router, chosen in a form |
+| `j k / ↑ ↓` | Network Speed; replay too | select an older or newer saved speed test |
+| `End` | Network Speed; replay too | back to the newest saved speed test |
+| `< >` | Network Speed; replay too | walk the intervals of the last run; past either end the inspector closes |
+| `Esc` | Network Speed | says no speed test is running (Esc stops one that is) |
+
+### NETWORK · TOPOLOGY MAP
+
+| Key | Where | Action |
+|---|---|---|
+| `< >` | Network Topology MAP; replay too | select the nearest node in the previous or next layer |
+| `j k / ↑ ↓` | Network Topology MAP; replay too | select the previous or next node |
+| `Enter` | Network Topology MAP; replay too | open or close the inspector of the selected node |
+| `space` | Network Topology MAP | open or close the selected group |
+| `Backspace` | Network Topology MAP; replay too | select the parent of the selected node |
+| `b` | Network Topology MAP, HOST, PATH; replay too | show or hide the evidence legend |
+| `z` | Network Topology MAP, HOST, PATH; replay too | switch between MAP, HOST and PATH |
+
+### NETWORK · TOPOLOGY HOST
+
+| Key | Where | Action |
+|---|---|---|
+| `j k / ↑ ↓` | Network Topology HOST; replay too | select the previous or next interface |
+| `Enter` | Network Topology HOST; replay too | show the exact byte counters of the selected interface |
 | `r` | Network Topology HOST | read this host's interfaces, routes and neighbours again (no router request) |
-| `b` | Network Topology | evidence legend |
-| `g` · `x` | Network Topology PATH | run `tracepath` once to the selected target · cancel it |
-| `<` `>` | Network Topology PATH | select the previous / next path segment |
-| `n` | Network Topology PATH | next destination |
-| `f` | Network Latency | scale to the largest reply instead of the robust range, and back |
-| `m` | Network Latency | mode of the next Enter: manual (60 attempts, 1 s), periodic (one attempt every 300 s, up to 288), continuous (one a second until `x`, at most 2 streams); monitoring keeps two probe slots free and pauses for a speed test |
-| `*` | Network | start or stop an interactive recording (`tui-<time>.rwr`, 0600, in the recordings directory); the header shows REC; never in a replay or preview |
-| `n` | Latency, Correlation, Diagnostics | next target with the same protocol |
-| `o` | Latency, Correlation, Diagnostics | switch the target between ICMP and TCP port 443 |
-| `u` | Latency, Correlation, Diagnostics | type a new host to probe |
-| `Up` `Down` / `k` `j` | Latency, Correlation, Diagnostics | move the cursor one sample back or forward; the chart pins at that sample |
-| `End` | Latency, Correlation, Diagnostics | back to Live |
-| `w` | Latency, Correlation, Diagnostics | next time window: 60 s, 5 min, 15 min, 1 h |
-| `m` | Correlation | next metric lane in focus |
-| `<` `>` · PgUp PgDn | Correlation | previous / next event; the window follows it, `End` leaves it |
-| `f` | Correlation | next event filter |
-| `a` | Diagnostics | swap the activity and the attempts list where both do not fit |
-| `<` `>` | Speed & Quality | walk the intervals of the last run; past either end the inspector closes |
-| `Esc` | Speed & Quality | cancel the running speed test |
-| `Up` `Down` / `k` `j` · `End` | Speed & Quality | select an older saved run · back to the newest |
+| `b` | Network Topology MAP, HOST, PATH; replay too | show or hide the evidence legend |
+| `z` | Network Topology MAP, HOST, PATH; replay too | switch between MAP, HOST and PATH |
 
-The Kitty RGBA latency chart is a setting, not a key: `kitty_latency = true` under
-`[app]`. Without it, or outside a local Kitty window, the same chart draws as a
-Unicode line.
+### NETWORK · TOPOLOGY PATH
 
-## Replay
+| Key | Where | Action |
+|---|---|---|
+| `< >` | Network Topology PATH; replay too | select the previous or next path segment |
+| `n` | Network Topology PATH; replay too | next destination |
+| `g` | Network Topology PATH | run tracepath once to the selected target |
+| `x` | Network Topology PATH | cancel the running tracepath; says so when none runs |
+| `b` | Network Topology MAP, HOST, PATH; replay too | show or hide the evidence legend |
+| `z` | Network Topology MAP, HOST, PATH; replay too | switch between MAP, HOST and PATH |
 
-`routwatch replay <file.rwr>` draws a recording frame by frame, with no router
-behind it. Only these keys answer there:
+### NETWORK · CORRELATION
 
-| Key | Action |
-|---|---|
-| `space` | pause / resume |
-| `.` | one frame forward while paused |
-| `q` / `Esc` | quit |
+| Key | Where | Action |
+|---|---|---|
+| `< > PgUp/Dn` | Network Correlation; replay too | previous or next event; the window follows it |
+| `m` | Network Correlation; replay too | next metric lane in focus |
+| `f` | Network Correlation; replay too | next event filter |
+| `j k / ↑ ↓` | Network Latency, Correlation; replay too | move the cursor one sample; the chart pins there |
+| `End` | Network Latency, Correlation; replay too | back to the newest sample |
+| `w` | Network Latency, Correlation, Diagnostics; replay too | next time window: 60 s, 5 min, 15 min, 1 h |
 
-The section keys (`Tab`, the digits), `?`, `d` for the radio details and the Network
-navigation keys above also answer, except the ones that start or cancel a probe.
+### NETWORK · DIAGNOSTICS
+
+| Key | Where | Action |
+|---|---|---|
+| `x` | Network Latency, Diagnostics | cancel the running probe runs; says so when none runs |
+| `a` | Network Diagnostics; replay too | swap the activity and the attempts list where both do not fit |
+| `w` | Network Latency, Correlation, Diagnostics; replay too | next time window: 60 s, 5 min, 15 min, 1 h |
+
+### CLIENTS (Tab 5)
+
+| Key | Where | Action |
+|---|---|---|
+| `j k / ↑ ↓` | Clients | move the cursor over the clients |
+| `/` | Clients | search name, IP or MAC (case-insensitive substring) |
+| `f` | Clients | show all, Wi-Fi, LAN, 5G or 2.4G rows |
+| `s` | Clients | sort by name, IP, band or time |
+| `c` | Clients | copy the MAC (or the IP) of the selected client |
+| `Esc` | Clients | clear the search and the filter |
+
+### SMS (Tab 6)
+
+| Key | Where | Action |
+|---|---|---|
+| `j k / ↑ ↓` | SMS | move the cursor over the inbox rows; it wraps at both ends |
+| `Enter / o` | SMS | open the message under the cursor; opening never marks it read |
+| `Esc` | SMS | close the open message |
+| `PgUp / PgDn` | SMS | scroll the open message by eight lines |
+| `space` | SMS | mark or unmark the row under the cursor |
+| `a` | SMS | mark every row on the page; again clears them |
+| `d` | SMS | delete the marked rows (or the one under the cursor); y confirms |
+| `m` | SMS | mark the open message read on the device; only this key does |
+| `n` | SMS | next inbox page of twenty |
+| `p` | SMS | previous inbox page |
+| `e / R` | SMS | read the inbox now; the SIM state and the data switch come with it |
+
+### DEVICE (Tab 7)
+
+| Key | Where | Action |
+|---|---|---|
+| `x` | Device | dump every endpoint to a JSON file |
+| `b` | Device | restart the router: a form asks for REBOOT, typed exactly |
+| `W` | Device | renew the WAN address, then y; the connection drops for a few seconds |
+| `e / R` | Device | read the SIM state, the data switch and the Wi-Fi radios now |
+| `f / F` | Device | switch the first or second Wi-Fi radio, then y; read back to verify |
+
+### DNS (Tab 8)
+
+| Key | Where | Action |
+|---|---|---|
+| `m` | DNS | time this host's DNS server (at most 32 queries, sent only by this key) |
+| `x` | DNS | stop the DNS measurement and keep the last result; says so when none runs |
+| `n` | DNS | choose or type the name the measurement asks for, in a form that can measure with it |
+| `j k / ↑ ↓` | DNS | move over the DNS presets |
+| `Enter / a` | DNS | apply the selected preset as a write; the Custom row opens the form |
+| `d` | DNS | a form for the DNS pair the router hands out: Review, then y |
+| `z / D` | DNS | hand out the router's own DNS again, then y; D does the same |
+
+### SIGNAL (Tab 9)
+
+| Key | Where | Action |
+|---|---|---|
+| `d` | Bands, Signal, Align; replay too | open the radio details, read only: every radio event, cell seen and band write it keeps |
+
+### ALIGN (Tab 0)
+
+| Key | Where | Action |
+|---|---|---|
+| `d` | Bands, Signal, Align; replay too | open the radio details, read only: every radio event, cell seen and band write it keeps |
+| `h` | Align | draw the strip against the window's own reads or the whole SINR range |
+
+### SETTINGS (overlay)
+
+| Key | Where | Action |
+|---|---|---|
+| `Esc , S` | settings | close the settings |
+| `j k / ↑ ↓` | settings | move over the settings and Save |
+| `← →` | settings | change the selected setting both ways, as its own key does |
+| `Enter` | settings | every theme to choose from on Theme; save on Save, as w does |
+| `t` | settings | next colour theme |
+| `v` | settings | next view |
+| `[ / ]` | settings | refresh period in 0.5 s steps |
+| `- / +` | settings | traffic budget in 10 GiB steps |
+| `i` | settings | include the device identity in the next report, or not |
+| `w` | settings | save the settings to the config file |
+
+### COMMAND MENU (overlay)
+
+| Key | Where | Action |
+|---|---|---|
+| `Esc / :` | command menu; replay too | close the menu |
+| `j k / ↑ ↓` | command menu; replay too | move over the menu's rows |
+| `Enter` | command menu; replay too | open the selected list, or the window of a command that has one, or close the menu and press the selected command's key, as a direct press would |
+| `a letter` | command menu; replay too | the key of a command runs it, as Enter on its row does; Tab and the digits do nothing here |
+
+### LIST (overlay)
+
+| Key | Where | Action |
+|---|---|---|
+| `Esc` | list; replay too | close the full text first, then the list |
+| `j k / ↑ ↓` | list; replay too | move the selected row; a row that arrives does not move it |
+| `j k / ↑ ↓` | list; replay too | scroll the full text a line |
+| `Enter` | list; replay too | leave the full text for the list |
+| `← →` | list; replay too | a newer or an older month of the ledger |
+| `← →` | list; replay too | this session's log or the saved log; the file is read when it is chosen, never written |
+| `f` | list; replay too | all, errors, warnings in this session; all, then each kind in the saved log |
+| `/` | list; replay too | search the rows, any case; Enter keeps it, Esc puts the last one back |
+| `Enter` | list | select the target and start its run; Enter on + new host opens the run form |
+| `Enter space` | list; replay too | select the target the page reads |
+| `space` | list | select the target without starting a run |
+| `Enter` | list; replay too | the selected event's whole text; nothing on an empty list |
+| `Enter` | list; replay too | select the test on the page and close the list |
+| `c` | list; replay too | copy the MAC of the selected device, as c does in Clients |
+| `PgUp / PgDn` | list; replay too | move the selection one window, or scroll the full text one |
+| `Home / End` | list; replay too | the first or the last row |
+
+### FORM (overlay)
+
+| Key | Where | Action |
+|---|---|---|
+| `Esc` | form | close the form; nothing it holds is used |
+| `↑ ↓` | form | move between the fields and the buttons |
+| `j k` | form | move between the fields and the buttons, off a text field and a list of choices |
+| `← →` | form | change the choice, move along the buttons, or move the cursor in a text field |
+| `Enter` | form | press the selected button, or the first one from a field |
+| `letters` | form | type into the field; on a list of choices a letter or a digit starts a new entry; q, the colon and digits are letters here |
+| `Backspace` | form | delete the character before the cursor |
+
+### CHOICE (overlay)
+
+| Key | Where | Action |
+|---|---|---|
+| `Esc` | choice; replay too | close the window; the value in force stays |
+| `j k / ↑ ↓` | choice; replay too | move over the values; the line below says what the selected one does |
+| `Enter` | choice; replay too | use the selected value, as pressing the command's key until it is reached |
+
+### HELP (overlay)
+
+| Key | Where | Action |
+|---|---|---|
+| `? / Esc` | help; replay too | close the help |
+| `← →` | help; replay too | step through This page, Metrics and All keys; This page only in the full view |
+| `j k / ↑ ↓` | help; replay too | move the selected row; in Metrics, read on through a long explanation first |
+| `PgUp / PgDn` | help; replay too | move the selection one window |
+| `/` | help; replay too | search the help: keys, metrics, states and steps |
+| `Enter` | help | on a number or a sign of This page, open its entry in Metrics; on a Network page, open that page with its help |
+| `0..9 / Tab` | help, event feed, radio details; replay too | switch section with the window open; the help follows, the radio details close off a radio tab |
+
+### EVENT FEED (overlay)
+
+| Key | Where | Action |
+|---|---|---|
+| `i / Esc` | event feed | close the entry box first, then the feed |
+| `Enter` | event feed | open or close the selected entry in full |
+| `space` | event feed | pause or follow the feed |
+| `j k / ↑ ↓` | event feed | move through the log; moving pauses the feed |
+
+### RADIO DETAILS (overlay)
+
+| Key | Where | Action |
+|---|---|---|
+| `d / Esc` | radio details; replay too | close the radio details |
+| `j k / ↑ ↓` | radio details; replay too | scroll the details |
+
+### CONFIRMATION (overlay)
+
+| Key | Where | Action |
+|---|---|---|
+| `y / Enter` | confirmation | start the speed test |
+| `y` | confirmation | send the reviewed write; it is read back to verify |
+| `y / Enter` | confirmation | reset the budget baseline |
+| `y` | confirmation | delete or mark the planned messages |
+| `y` | confirmation | delete the named merge preset |
+| `n / Esc` | confirmation | cancel; nothing is sent or deleted |
+
+### WRITE RESULT (overlay)
+
+| Key | Where | Action |
+|---|---|---|
+| `Enter / Esc` | write result | dismiss the write result; space does the same |
+| `u` | write result | review the mask the last apply replaced; y writes it back |
+
+### WRITE IN FLIGHT (overlay)
+
+| Key | Where | Action |
+|---|---|---|
+| `Ctrl+C` | write in flight | says the write is in progress; nothing quits until it settles |
+
+### TEXT FIELD (overlay)
+
+| Key | Where | Action |
+|---|---|---|
+| `letters` | text field; replay too | type into the field; q and digits are letters here |
+| `Backspace` | text field; replay too | delete the last character |
+| `Enter` | text field; replay too | use the value; in a help search, open the result |
+| `Esc` | text field; replay too | close the field; a help search returns to its row |
+| `↑ ↓` | text field; replay too | move the selected result of a help search |
+
+### REPLAY
+
+| Key | Where | Action |
+|---|---|---|
+| `space` | replay | pause or resume the replay |
+| `.` | replay | one frame forward while paused |
+| `Esc` | replay | end the replay when no window is open |
+
+<!-- keys:end -->
+
+## Notes
+
+**Writes.** The write keys (`a` and `u` on Bands, `d`, `z`, `D`, `Enter` and `a` on DNS, `b`, `W`, `f` and `F` on Device, `d` and `m` on SMS) are the only ones that change the
+router; `b` on Traffic only moves the local budget baseline, which is why it asks for a `y` but
+dials nothing, and `x` on Bands only edits the config file, after naming the preset. All of
+them stay off unless the TUI is started with `--allow-write`; without it nothing is sent. `f`,
+`F` and `W` on Device and `d` and `m` on SMS answer `writes are off: start with --allow-write`
+at the key, and `u` on Bands gives the tick list back with the same words. The others still
+open their prompt, so the review can be read, and the `y` (or the typed confirmation for `b`
+on Device) closes it with that answer. The router thread holds the same rule on its own, so a
+write command that reaches it from a session without the flag is refused there too. The rules
+that guard them are in the README's Safety list; what can go wrong during a write is in
+[limits.md](limits.md).
+
+**The event feed** is a window over the session log (up to 200 lines, newest at the top) and
+its selection is counted from the newest, so a line arriving while you read cannot slide the
+text out from under you; moving pauses the feed, because following would undo your scroll on
+the next poll. `Enter` opens the selected entry in a box of its own that prints the level, the
+age and the whole text.
+
+<a id="help"></a>
+**The help** is a screen under the tab bar: the header, the tabs and the status row stay
+drawn, and polling and measurements go on underneath. Nothing in it sends a request. It has
+three sections, and `←` `→` step through them and wrap:
+
+- **This page** says what the page in view answers and lists the keys that answer there; on the
+  Network pages (Topology as its MAP, HOST and PATH views), DNS, Align and Bands it adds the
+  steps of the page's main task and what a strange reading means. NUMBERS HERE lists the figures
+  the page shows, and `Enter` on one of them, or on a sign Metrics explains, opens its entry.
+  On Classic and every Network page, NETWORK PAGES lists the Network pages with a line on each,
+  the page in view marked `you are here`; `Enter` on another one opens that page and keeps the
+  help open on its This page, without measuring anything.
+  It is offered in the full view of a live session only.
+- **Metrics** lists the radio figures (SINR, RSRP, RSRQ, RSSI), the network figures (RTT, P50,
+  P95, P99, jitter, loss), the DNS figures (repeated name, new names, confidence) and the states
+  a page can show (`-`, stale, refused, unverified, timeout, not delivered). The selected entry
+  says what it measures, its unit, how to read it, what a missing value means and where it
+  shows, with its value now: a radio figure carries its class and a ruler, and a missing one
+  prints `-` and why. Every limit in these sentences is read from the code that judges by it:
+  the radio bands are display bands of this tool, not a 3GPP rule, and the DNS limits are
+  provisional. From 100 columns the list sits left and the explanation right; narrower, the
+  explanation sits under the selected row. An explanation taller than its window is read on
+  with `j`, `↓` or `PgDn` before the selection moves.
+- **All keys** is this list, opened on the section in view.
+
+`?` opens This page in the full view and All keys elsewhere; outside the full view and in a
+replay a line says what works there. From 100 columns the blocks sit in two columns and every
+key prints its full text. `j` `k` move a selected row and the window follows it; the last line
+counts the rows out of view. A section heading is its label on the heading colour, the tab
+number dim, then a thin rule (`-` in ASCII); the fill sits behind the label alone, because a
+terminal theme can give the heading colour and the key colour the same value.
+
+**Search.** `/` with the help open searches it: any part of a key, a Metrics entry and its
+explanation, a state, a step or a sign, in any case, and each result names its section. `↑`
+`↓` move the result, `Enter` opens it where it lives and `Esc` returns to the row the search
+began on. Every letter goes to the field, `q` and the digits included; `Ctrl+C` still quits.
+The text goes when the field closes and is never written anywhere. `/` on Clients keeps its own
+search.
+
+**Settings.** `,` opens them on every tab, and `S` and `s` do too where the tab has no use for
+them: on Clients and on the dashboard's client table `s` sorts, and on Bands `s` and `S` both
+save the ticked merge, so the help lists the three as one row.
+
+**Replay.** `routwatch replay <file.rwr>` draws a recording frame by frame, with no router
+behind it. Only the rows marked "replay" answer there, through the same windows: with the help
+open, `j` `k` move in it, `/` searches it and `Esc` closes it, and `Esc` on the bare screen ends the replay. The
+keys that start or cancel a probe and every write key stay silent.
+
+The Kitty RGBA latency chart is a setting, not a key: `kitty_latency = true` under `[app]`.
+Without it, or outside a local Kitty window, the same chart draws as a Unicode line.
 
 Back: [README](../README.md) · [all docs](README.md)
